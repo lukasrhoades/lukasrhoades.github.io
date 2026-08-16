@@ -20,7 +20,7 @@
 // What log-polar costs, and how it is paid for: a fixed grid in that space
 // packs stars as 1/r^2, so a single layer clumps at the vanishing point until
 // its rings collapse into solid arcs. Two things fix it. Cells are thinned per
-// pixel with probability r^1.4, and the layers form an OCTAVE LADDER — angular
+// pixel with probability r^1.15, and the layers form an OCTAVE LADDER — angular
 // density doubles as star size falls — so each one covers a different band of
 // the frame and retires before its own cells get narrower than its own stars.
 //
@@ -291,8 +291,8 @@ void main() {
 
   // Thinning threshold. Cells in log-polar pack as 1/r^2, so left alone every
   // layer piles into a clump around the vanishing point and leaves the corners
-  // empty. Keeping a cell's star with probability r^1.4 pulls that back to
-  // r^-0.6: still visibly denser ahead, which is the depth cue worth having,
+  // empty. Keeping a cell's star with probability r^1.15 pulls that back to
+  // r^-0.85: still visibly denser ahead, which is the depth cue worth having,
   // without the clump — the field still gathers toward the point of
   // convergence, which is the whole reason to be looking that way. One pow()
   // for the whole ladder.

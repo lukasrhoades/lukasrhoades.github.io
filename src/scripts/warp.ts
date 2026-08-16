@@ -21,16 +21,16 @@ import fragSource from '../shaders/warp.frag.glsl?raw';
  *  without the grid jumping. `parallax` is keyed to star size in the shader:
  *  the rungs with the biggest stars are the nearest, so they move fastest. */
 const LAYERS_FULL = [
-  { cellH: 0.9, parallax: 0.62 }, // na 16  — reaches the vanishing point
-  { cellH: 0.62, parallax: 1.35 }, // na 48  — the near, bright ones
-  { cellH: 0.45, parallax: 1.0 }, // na 96
-  { cellH: 0.34, parallax: 0.75 }, // na 192
-  { cellH: 0.26, parallax: 0.48 }, // na 384 — distant dust, edges only
+  { cellH: 0.8, parallax: 0.62 }, // na 28  — reaches the vanishing point
+  { cellH: 0.58, parallax: 1.35 }, // na 64  — the near, bright ones
+  { cellH: 0.44, parallax: 1.0 }, // na 128
+  { cellH: 0.33, parallax: 0.75 }, // na 256
+  { cellH: 0.26, parallax: 0.48 }, // na 512 — distant dust, edges only
 ];
 const LAYERS_LOW = [
-  { cellH: 0.9, parallax: 0.62 }, // na 16
-  { cellH: 0.58, parallax: 1.35 }, // na 64
-  { cellH: 0.36, parallax: 0.8 }, // na 180
+  { cellH: 0.8, parallax: 0.62 }, // na 28
+  { cellH: 0.5, parallax: 1.35 }, // na 96
+  { cellH: 0.3, parallax: 0.8 }, // na 320
 ];
 
 /** Travel wraps after this many cells. The grid is periodic in whole cells, so
@@ -228,6 +228,28 @@ export function createWarpField(opts: Options): WarpHandle | null {
   let qualityIndex = 0;
   let slowFrames = 0;
   let fastFrames = 0;
+  /** Frames left out of the measurement. The first frames after a resume or a
+   *  resolution change have nothing meaningful to compare against. */
+  let costSkip = 2;
+
+  /** Frame interval, in ms, that counts as slow. Deliberately well past a
+   *  30Hz display's 33ms: a refresh cap is not the scene being too expensive,
+   *  and stepping down for it would punish a device that is coping fine. */
+  const SLOW_FRAME_MS = 42;
+  /** Below this the device has room to spare at 60Hz or better. Between the
+   *  two the governor holds still. */
+  const FAST_FRAME_MS = 20;
+  /** Submit cost that means the driver is doing the rasterising on the CPU. */
+  const SLOW_SUBMIT_MS = 12;
+  /** Longer than any frame this scene can produce: a hidden tab, a GC pause,
+   *  or the debugger. Says nothing about how fast the scene draws. */
+  const STALL_MS = 250;
+
+  function resetCost(skip = 2) {
+    slowFrames = 0;
+    fastFrames = 0;
+    costSkip = skip;
+  }
 
   // Sized to the shader's array; unused rungs stay zero on the low-power path.
   const travelVec = new Float32Array(5);
@@ -255,6 +277,7 @@ export function createWarpField(opts: Options): WarpHandle | null {
     height = h;
     canvas.width = w;
     canvas.height = h;
+    resetCost();
     gl!.viewport(0, 0, w, h);
     gl!.uniform2f(u.res, w, h);
 
@@ -267,7 +290,8 @@ export function createWarpField(opts: Options): WarpHandle | null {
     raf = 0;
     if (disposed) return;
 
-    const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
+    const frameMs = last ? now - last : 0;
+    const dt = last ? Math.min(frameMs / 1000, 0.05) : 0.016;
     last = now;
     clock += dt;
 
@@ -305,9 +329,11 @@ export function createWarpField(opts: Options): WarpHandle | null {
     gl!.uniform1f(u.dust, dust);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
 
-    // Cost of issuing this frame. On a real GPU this is a fraction of a
-    // millisecond; on a software rasteriser it is the whole frame.
-    governQuality(performance.now() - t0);
+    // Two signals, because either can be the bottleneck. Submit time catches a
+    // driver that rasterises on the CPU; the interval between frames catches a
+    // GPU that is drowning in fragments, where submit stays sub-millisecond
+    // because the commands are only being queued.
+    governQuality(performance.now() - t0, frameMs);
 
     opts.onSpeed?.(rawSpeed);
 
@@ -322,12 +348,25 @@ export function createWarpField(opts: Options): WarpHandle | null {
    * step the resolution down, and if the lowest step is still slow the scene
    * removes itself and the composed gradient underneath becomes the design.
    * A run of comfortably fast frames earns one step back.
+   *
+   * Only sustained cost counts. A frame that follows a pause, a resolution
+   * change or a stall is discarded rather than counted, so nothing retires the
+   * scene except the device genuinely failing to keep up with it.
    */
-  function governQuality(ms: number) {
-    if (ms > 12) {
+  function governQuality(submitMs: number, frameMs: number) {
+    if (costSkip > 0) {
+      costSkip--;
+      return;
+    }
+    if (frameMs <= 0 || frameMs > STALL_MS) {
+      resetCost(0);
+      return;
+    }
+
+    if (frameMs > SLOW_FRAME_MS || submitMs > SLOW_SUBMIT_MS) {
       slowFrames++;
       fastFrames = 0;
-    } else if (ms < 4) {
+    } else if (frameMs < FAST_FRAME_MS && submitMs < 4) {
       fastFrames++;
       slowFrames = 0;
     }
@@ -364,6 +403,7 @@ export function createWarpField(opts: Options): WarpHandle | null {
   function start() {
     if (still || disposed || raf || !running || !linked) return;
     last = 0;
+    resetCost();
     raf = requestAnimationFrame(draw);
   }
 
@@ -402,18 +442,6 @@ export function createWarpField(opts: Options): WarpHandle | null {
   };
   const onUp = () => hold(false);
 
-  // Space on the throttle control is the keyboard equivalent of a press-hold.
-  const throttle = surface.querySelector<HTMLElement>('[data-throttle]');
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== ' ' && e.key !== 'Spacebar') return;
-    e.preventDefault();
-    if (!held) hold(true);
-  };
-  const onKeyUp = (e: KeyboardEvent) => {
-    if (e.key !== ' ' && e.key !== 'Spacebar') return;
-    hold(false);
-  };
-
   const onPointerMove = (e: PointerEvent) => {
     if (still || coarse) return;
     ptrTargetX = ((e.clientX / window.innerWidth) * 2 - 1) * 0.045;
@@ -424,11 +452,6 @@ export function createWarpField(opts: Options): WarpHandle | null {
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
   window.addEventListener('blur', onUp);
-  if (throttle) {
-    throttle.addEventListener('keydown', onKeyDown);
-    throttle.addEventListener('keyup', onKeyUp);
-    throttle.addEventListener('blur', onUp);
-  }
   if (!coarse && !still) window.addEventListener('pointermove', onPointerMove, { passive: true });
 
   // ---- lifecycle -----------------------------------------------------------
@@ -474,6 +497,10 @@ export function createWarpField(opts: Options): WarpHandle | null {
     requestAnimationFrame(applyScroll);
   };
   window.addEventListener('scroll', onScroll, { passive: true });
+  // Deep links land on `/#chart`, and reloads restore the previous offset, so
+  // the page can start anywhere. Take the current position as the first state
+  // rather than waiting for a scroll that may never come.
+  applyScroll();
 
   const onLost = (e: Event) => {
     e.preventDefault();
@@ -530,11 +557,6 @@ export function createWarpField(opts: Options): WarpHandle | null {
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onLost);
-      if (throttle) {
-        throttle.removeEventListener('keydown', onKeyDown);
-        throttle.removeEventListener('keyup', onKeyUp);
-        throttle.removeEventListener('blur', onUp);
-      }
     },
   };
 }

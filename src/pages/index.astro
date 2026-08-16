@@ -29,9 +29,9 @@ import StarChart from '../components/StarChart.astro';
          nothing behind this control, and a label reading "hold to accelerate"
          over a dead control is worse than no control at all. -->
     <div class="throttle" data-throttle-rail hidden>
-      <button class="throttle__grip" type="button" data-throttle>
+      <p class="throttle__grip">
         <span class="label throttle__word">Hold to accelerate</span>
-      </button>
+      </p>
       <div class="throttle__rail" aria-hidden="true">
         <div class="throttle__fill" data-throttle-fill></div>
       </div>
@@ -168,9 +168,7 @@ import StarChart from '../components/StarChart.astro';
   }
 
   .hero.is-accelerating .throttle__word,
-  .hero.is-accelerating .throttle__value,
-  .throttle__grip:hover .throttle__word,
-  .throttle__grip:focus-visible .throttle__word {
+  .hero.is-accelerating .throttle__value {
     color: var(--c-ember);
   }
 

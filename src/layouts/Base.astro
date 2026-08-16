@@ -34,7 +34,9 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://lukasrhoade
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical.href} />
-    <meta name="twitter:card" content="summary_large_image" />
+    <!-- `summary`, not `summary_large_image`: there is no share image to fill a
+         large card with, and an empty one reads worse than a compact one. -->
+    <meta name="twitter:card" content="summary" />
 
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 

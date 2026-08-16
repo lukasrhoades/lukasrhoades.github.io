@@ -13,7 +13,7 @@ import '../styles/page.css';
     <h1 class="lost__title">Off the chart</h1>
     <p class="prose lost__body">
       That address is not one of the four. The whole map is below, or press
-      <kbd class="lost__kbd">⌘K</kbd> and start typing.
+      <kbd class="lost__kbd" data-mod-key>⌘</kbd><kbd class="lost__kbd">K</kbd> and start typing.
     </p>
 
     <ul class="slots lost__list">
@@ -68,6 +68,10 @@ import '../styles/page.css';
     padding: 2px 5px;
     border: 1px solid var(--line-soft);
     border-radius: 2px;
+  }
+
+  .lost__kbd + .lost__kbd {
+    margin-left: 2px;
   }
 
   .lost__list {

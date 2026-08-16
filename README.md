@@ -62,7 +62,7 @@ That single choice does most of the work:
 What it costs, and how that is paid for: a fixed grid in log-polar packs stars
 as 1/r², so a naive implementation clumps at the vanishing point until its rings
 merge into solid arcs — a rosette. Two things prevent it. Cells are thinned per
-pixel with probability r^1.4, and the layers form an **octave ladder** where
+pixel with probability r^1.15, and the layers form an **octave ladder** where
 angular density doubles as star size falls, so each layer covers its own band of
 the frame and retires before its cells get narrower than its own stars.
 

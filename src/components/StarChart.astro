@@ -68,7 +68,13 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
 
       <!-- Corner brackets instead of a frame: a reticle marks the field of
            view without boxing the composition in. -->
-      <svg class="chart__reticle" viewBox="0 0 1000 620" aria-hidden="true" focusable="false">
+      <svg
+        class="chart__reticle"
+        viewBox="0 0 1000 620"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        focusable="false"
+      >
         <path d="M4 46V4h58" /><path d="M938 4h58v42" />
         <path d="M996 574v42h-58" /><path d="M62 616H4v-42" />
       </svg>
@@ -98,7 +104,9 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
         ))
       }
 
-      <output class="chart__readout label" data-readout>Move across the field</output>
+      <output class="chart__readout label" data-readout aria-live="off"
+        >Move across the field</output
+      >
     </div>
   </div>
 </section>
@@ -396,11 +404,15 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
     pointer-events: none;
   }
 
-  /* ---- entry ------------------------------------------------------------- */
-  .chart .body,
-  .chart__grid,
-  .chart__reticle,
-  .chart__readout {
+  /* ---- entry -------------------------------------------------------------
+     The hidden state is asserted by the script, never by the stylesheet. With
+     no JavaScript `is-pending` never lands, so the chart is simply drawn — a
+     scroll-triggered entrance is worth nothing if the thing it reveals is
+     unreachable without the code that reveals it. */
+  .chart.is-pending .body,
+  .chart.is-pending .chart__grid,
+  .chart.is-pending .chart__reticle,
+  .chart.is-pending .chart__readout {
     opacity: 0;
   }
 
@@ -462,13 +474,17 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
     .body {
       position: static;
       transform: none;
-      opacity: 1;
       display: grid;
       grid-template-columns: 2.25rem 1fr auto;
       align-items: center;
       gap: 0 var(--s-3);
       padding: var(--s-5) 0;
       border-bottom: 1px solid var(--line-faint);
+    }
+
+    /* As a list there is nothing to arrive at, so it is never held back. */
+    .chart.is-pending .body {
+      opacity: 1;
     }
 
     .chart.is-charted .body {
@@ -530,10 +546,10 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
       animation: none;
     }
 
-    .chart .body,
-    .chart__grid,
-    .chart__reticle,
-    .chart__readout {
+    .chart.is-pending .body,
+    .chart.is-pending .chart__grid,
+    .chart.is-pending .chart__reticle,
+    .chart.is-pending .chart__readout {
       opacity: 1;
     }
 
@@ -553,10 +569,15 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
   if (chart) {
     // Reveal on approach. The chart is below the fold, so this is the one
     // place a scroll-triggered entrance is honest: you are arriving at it.
+    // Holding it back is this script's business, so this script is what says
+    // it is held back — the stylesheet alone would strand it.
+    chart.classList.add('is-pending');
+
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           if (e.isIntersecting) {
+            chart.classList.remove('is-pending');
             chart.classList.add('is-charted');
             io.disconnect();
           }

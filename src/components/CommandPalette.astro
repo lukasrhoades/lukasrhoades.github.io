@@ -259,12 +259,12 @@ const entries = DESTINATIONS.map((d) => ({
     let index = 0;
     let opener: HTMLElement | null = null;
 
-    // The hint in the nav says ⌘ by default; everywhere but Apple it is Ctrl.
+    // Every printed modifier says ⌘ by default; everywhere but Apple it is
+    // Ctrl. Keyed off the key itself rather than off one component's markup,
+    // so a hint written anywhere on the site is corrected too.
     const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
     if (!isMac) {
-      document
-        .querySelectorAll('[data-open-palette] kbd')
-        .forEach((k, i) => (k.textContent = i === 0 ? 'Ctrl' : 'K'));
+      document.querySelectorAll('[data-mod-key]').forEach((k) => (k.textContent = 'Ctrl'));
     }
 
     function select(next: number) {
