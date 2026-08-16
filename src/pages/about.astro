@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import PageHeader from '../components/PageHeader.astro';
 import PageFooter from '../components/PageFooter.astro';
+import PositionRail from '../components/PositionRail.astro';
 import { findDestination } from '../data/destinations';
 import '../styles/page.css';
 
@@ -42,6 +43,7 @@ const colophon = [
   description="Background on Lukas Rhoades, and a colophon covering how this site is built: hand-written WebGL, self-hosted type, and hand-rolled CSS."
   active="about"
 >
+  <PositionRail dest={dest} />
   <PageHeader dest={dest} />
 
   <div class="shell">

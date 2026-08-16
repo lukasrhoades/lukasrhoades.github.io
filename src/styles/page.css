@@ -11,10 +11,11 @@
    ========================================================================== */
 
 .section {
+  max-width: var(--w-column);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-4);
-  padding-block: clamp(2.5rem, 5.5vw, 4rem);
+  padding-block: clamp(2.25rem, 4.5vw, 3.25rem);
   border-top: 1px solid var(--line-faint);
 }
 
@@ -118,7 +119,7 @@
   line-height: 1.6;
   color: var(--c-fog);
   margin: 0;
-  max-width: 42rem;
+  max-width: 40rem;
 }
 
 .terms__def code {
@@ -129,7 +130,7 @@
 
 @media (min-width: 38rem) {
   .terms__row {
-    grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr);
+    grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
     align-items: baseline;
   }
 }

@@ -10,7 +10,8 @@ const i = DESTINATIONS.findIndex((d) => d.id === active);
 const next = DESTINATIONS[(i + 1) % DESTINATIONS.length]!;
 ---
 
-<footer class="foot shell">
+<div class="shell">
+  <footer class="foot">
   <a class="foot__next" href={next.href} style={`--dot: var(--c-${next.id})`}>
     <span class="label foot__cue">Next destination</span>
     <span class="foot__name">{next.name}</span>
@@ -20,18 +21,20 @@ const next = DESTINATIONS[(i + 1) % DESTINATIONS.length]!;
   <a class="foot__chart" href="/#chart">
     <span class="label">Back to the chart</span>
   </a>
-</footer>
+  </footer>
+</div>
 
 <style>
   .foot {
+    max-width: var(--w-column);
     display: flex;
     flex-wrap: wrap;
     align-items: end;
     justify-content: space-between;
     gap: var(--s-6);
-    padding-top: clamp(4rem, 10vw, 7rem);
-    padding-bottom: clamp(3rem, 8vw, 5rem);
-    margin-top: var(--s-8);
+    padding-top: clamp(2.5rem, 5vw, 4rem);
+    padding-bottom: clamp(3rem, 6vw, 4.5rem);
+    margin-top: clamp(2rem, 4vw, 3.5rem);
     border-top: 1px solid var(--line-faint);
   }
 
@@ -66,6 +69,8 @@ const next = DESTINATIONS[(i + 1) % DESTINATIONS.length]!;
   .foot__chart {
     color: var(--c-dust);
     padding-bottom: 0.5rem;
+    /* Four words that must stay on one line; wrapped, this reads as a bug. */
+    white-space: nowrap;
     transition: color var(--d-quick) var(--e-even);
   }
 

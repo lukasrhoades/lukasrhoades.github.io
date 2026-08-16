@@ -114,6 +114,11 @@
 
   /* ---- Measure ----------------------------------------------------------- */
   --w-page: 82rem;
+  /* Destination pages set their content in a left-aligned column of this width
+     inside the page shell. The margin it leaves on the right is not waste — it
+     is where the position rail sits, and it keeps the measure honest at any
+     window size. */
+  --w-column: 62rem;
   --w-read: 34rem; /* ~62 characters of Spectral at 17px */
   --w-narrow: 26rem;
 

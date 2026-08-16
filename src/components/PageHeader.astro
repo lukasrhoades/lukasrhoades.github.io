@@ -7,7 +7,8 @@ export interface Props {
 const { dest } = Astro.props;
 ---
 
-<header class="masthead shell" style={`--dot: var(--c-${dest.id})`}>
+<div class="shell">
+  <header class="masthead" style={`--dot: var(--c-${dest.id})`}>
   <div class="masthead__id">
     <span class="masthead__mark" aria-hidden="true"></span>
     <span class="label masthead__path">{dest.href}</span>
@@ -18,18 +19,20 @@ const { dest } = Astro.props;
   <p class="prose masthead__statement arrive" style="--arrive-delay: 120ms">
     {dest.statement}
   </p>
-</header>
+  </header>
+</div>
 
 <style>
   /* An editorial masthead, not a hero: the title and the statement sit in two
      columns divided by the page's one hairline, with the destination's own
      colour marking the address. */
   .masthead {
+    max-width: var(--w-column);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-5);
-    padding-top: clamp(7rem, 16vh, 11rem);
-    padding-bottom: clamp(2.5rem, 6vw, 4.5rem);
+    padding-top: clamp(6.5rem, 14vh, 9.5rem);
+    padding-bottom: clamp(2.25rem, 5vw, 3.5rem);
   }
 
   .masthead__id {

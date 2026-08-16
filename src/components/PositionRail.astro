@@ -1,0 +1,143 @@
+---
+import type { Destination } from '../data/destinations';
+import { CHART_VIEWBOX, ECLIPTIC } from '../data/destinations';
+
+export interface Props {
+  dest: Destination;
+}
+const { dest } = Astro.props;
+
+// The same numbers the star chart plots with, printed. Signed perpendicular
+// distance from the ecliptic is what actually distinguishes these four bodies
+// on the chart — WORK and RESUME sit on the line, WRITING above, ABOUT below —
+// so it is the one derived figure worth showing.
+const dx = ECLIPTIC.x2 - ECLIPTIC.x1;
+const dy = ECLIPTIC.y2 - ECLIPTIC.y1;
+const len = Math.hypot(dx, dy);
+const dev = ((dest.chart.x - ECLIPTIC.x1) * dy - (dest.chart.y - ECLIPTIC.y1) * dx) / len;
+
+const pad = (n: number, w = 3) => String(Math.round(Math.abs(n))).padStart(w, '0');
+const rows = [
+  ['x', pad(dest.chart.x, 4)],
+  ['y', pad(dest.chart.y, 4)],
+  ['ecl', `${dev >= 0 ? '+' : '−'}${pad(dev)}`],
+];
+---
+
+<aside class="rail" style={`--dot: var(--c-${dest.id})`} aria-hidden="true">
+  <p class="rail__title">{dest.name}</p>
+  <span class="rail__line"></span>
+  <dl class="rail__coords">
+    {
+      rows.map(([k, v]) => (
+        <div class="rail__row">
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <span class="rail__line rail__line--short"></span>
+  <p class="rail__frame">{CHART_VIEWBOX.w}×{CHART_VIEWBOX.h}</p>
+</aside>
+
+<style>
+  /* A survey stamp pinned to the right margin: which body this page is, and
+     where it sits on the chart. It is hidden from assistive tech because the
+     masthead already names the destination — this is the same fact, drawn.
+
+     It only appears once the margin OUTSIDE the page column can actually hold
+     it. The threshold is the page width plus room for the rail on both sides;
+     any narrower and it would sit on top of the text it annotates. */
+  .rail {
+    display: none;
+  }
+
+  @media (min-width: 90rem) {
+    .rail {
+      position: fixed;
+      /* Parked in the empty band between the page column and the viewport
+         edge, so it moves outward as the window grows rather than encroaching. */
+      right: max(var(--s-4), calc((100vw - var(--w-page)) / 2 - 1rem));
+      top: 50%;
+      translate: 0 -50%;
+      z-index: var(--z-rail);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: var(--s-3);
+      pointer-events: none;
+      /* Quiet enough to be scenery, legible enough to be read on purpose. */
+      opacity: 0.72;
+    }
+  }
+
+  .rail__title {
+    font-family: var(--f-display);
+    font-size: var(--t-label);
+    font-weight: 500;
+    letter-spacing: var(--track-wide);
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--dot);
+    /* Reading bottom-to-top puts the word's baseline against the page edge,
+       which is how a spine or a survey margin is set. */
+    writing-mode: vertical-rl;
+    rotate: 180deg;
+    margin: 0 0 var(--s-2);
+  }
+
+  .rail__line {
+    width: 1px;
+    height: var(--s-6);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in srgb, var(--dot) 55%, transparent),
+      transparent
+    );
+  }
+
+  .rail__line--short {
+    height: var(--s-4);
+  }
+
+  .rail__coords {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0;
+    text-align: right;
+  }
+
+  .rail__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0.5em;
+  }
+
+  .rail__row dt {
+    font-family: var(--f-mono);
+    font-size: var(--t-micro);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--c-slate);
+  }
+
+  .rail__row dd {
+    margin: 0;
+    font-family: var(--f-mono);
+    font-size: var(--t-micro);
+    letter-spacing: 0.1em;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-dust);
+  }
+
+  .rail__frame {
+    font-family: var(--f-mono);
+    font-size: var(--t-micro);
+    letter-spacing: 0.14em;
+    color: var(--c-slate);
+    margin: 0;
+  }
+</style>

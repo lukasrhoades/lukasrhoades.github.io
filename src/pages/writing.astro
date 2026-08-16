@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import PageHeader from '../components/PageHeader.astro';
 import PageFooter from '../components/PageFooter.astro';
+import PositionRail from '../components/PositionRail.astro';
 import { findDestination } from '../data/destinations';
 import '../styles/page.css';
 
@@ -34,6 +35,7 @@ const subjects = [
   description="Essays and notes by Lukas Rhoades on systems, rendering, craft, and learning."
   active="writing"
 >
+  <PositionRail dest={dest} />
   <PageHeader dest={dest} />
 
   <div class="shell">

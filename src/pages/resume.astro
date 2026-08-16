@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import PageHeader from '../components/PageHeader.astro';
 import PageFooter from '../components/PageFooter.astro';
+import PositionRail from '../components/PositionRail.astro';
 import { findDestination } from '../data/destinations';
 import '../styles/page.css';
 
@@ -20,6 +21,7 @@ const sections = [
   description="The conventional version: education, experience, projects, and tools, structured to be read in under a minute."
   active="resume"
 >
+  <PositionRail dest={dest} />
   <PageHeader dest={dest} />
 
   <div class="shell">

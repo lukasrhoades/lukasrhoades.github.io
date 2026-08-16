@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import PageHeader from '../components/PageHeader.astro';
 import PageFooter from '../components/PageFooter.astro';
+import PositionRail from '../components/PositionRail.astro';
 import { findDestination } from '../data/destinations';
 import '../styles/page.css';
 
@@ -35,6 +36,7 @@ const method = [
   description="Projects and case studies by Lukas Rhoades: what the problem was, what was built, what broke, and what would change."
   active="work"
 >
+  <PositionRail dest={dest} />
   <PageHeader dest={dest} />
 
   <div class="shell">
