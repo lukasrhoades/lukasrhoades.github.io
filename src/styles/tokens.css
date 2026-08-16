@@ -1,0 +1,152 @@
+/* ==========================================================================
+   Design tokens
+   --------------------------------------------------------------------------
+   One source of truth for colour, type, space, and motion. Everything else in
+   the stylesheet reads from here; nothing else declares a raw hex, a raw px
+   font-size, or a raw easing curve.
+
+   The palette is built on a warm/cold opposition: a cold blue-black void, warm
+   bone type, and a burnt-spice accent. Stars in the warp field are tinted
+   across the same range, so the shader and the CSS share one colour world.
+   ========================================================================== */
+
+:root {
+  /* ---- Ground -----------------------------------------------------------
+     Never pure black. #06070B carries a blue-violet cast so warm type reads
+     as warm against it. `deep` and `hull` are the only lifted surfaces. */
+  --c-void: #06070b;
+  --c-deep: #0a0d14;
+  --c-hull: #141922;
+
+  /* ---- Type ------------------------------------------------------------
+     A four-step ramp, and every step has headroom on purpose. Text on this
+     site sits over a live shader or a tinted atmosphere, never over a flat
+     colour, so a value that merely clears 4.5:1 against `void` will fail in
+     practice. These are chosen so the QUIETEST of them still clears AA against
+     the brightest background the site ever paints. Ratios below are against
+     void; the parenthetical is against that worst-case backdrop.
+
+       bone  primary text            15.9:1  (11.5:1)
+       mist  quiet text over the live warp field
+                                     11.2:1  ( 8.1:1)
+       fog   secondary text, prose    8.5:1  ( 6.2:1)
+       dust  metadata                 6.7:1  ( 4.8:1)
+       slate structural numerals      5.4:1  ( 4.5:1)
+
+     Verified by sampling rendered pixels, not computed against a nominal
+     background — see the contrast pass in the README. */
+  --c-bone: #e9e4da;
+  --c-mist: #bcc2cb;
+  --c-fog: #a2a9b6;
+  --c-dust: #8d95a4;
+  --c-slate: #7c8494; /* the floor: 5.4:1, for structural numerals only */
+
+  /* ---- Accent -----------------------------------------------------------
+     Spice is burnt orange, not neon. Used once or twice per screen. */
+  --c-spice: #d8752f;
+  --c-ember: #efa163;
+
+  /* ---- Biomes -----------------------------------------------------------
+     One mineral colour per destination. These are the seeds for the planet
+     scenes built later; for now they key the star chart glyphs, the nav dots,
+     and each destination page's atmosphere. All clear AA on void as text. */
+  --c-work: #e08a3c; /* spice / a forge world      7.6:1 */
+  --c-writing: #7fa6c4; /* ice / an observatory       7.8:1 */
+  --c-about: #79a697; /* sea-green / an ocean world 7.4:1 */
+  --c-resume: #b8ac94; /* dun / dry paper, a record  9.0:1 */
+
+  /* ---- Lines ------------------------------------------------------------
+     Hairlines are the only borders on this site. Three weights, all derived
+     from bone so they pick up the warm cast rather than going grey. */
+  --line-faint: color-mix(in srgb, var(--c-bone) 7%, transparent);
+  --line-soft: color-mix(in srgb, var(--c-bone) 12%, transparent);
+  --line-firm: color-mix(in srgb, var(--c-bone) 22%, transparent);
+
+  /* ---- Typefaces --------------------------------------------------------
+     Three roles, no more.
+     Jost      — a Futura revival. Geometric, high-waisted, single-storey 'a';
+                 the lineage of mid-century aerospace signage.
+     Spectral  — a screen-first serif with sharp, low-contrast forms. Reads
+                 long without going soft or bookish.
+     Plex Mono — an instrument face. Labels, coordinates, telemetry. */
+  --f-display: 'Jost', 'Futura', 'Century Gothic', system-ui, sans-serif;
+  --f-body: 'Spectral', 'Iowan Old Style', 'Georgia', serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Menlo', monospace;
+
+  /* ---- Type scale -------------------------------------------------------
+     Fluid where size should track the viewport, fixed where it should not.
+     Mono labels never scale: an instrument label is the same size on every
+     screen or it stops reading as an instrument label. */
+  --t-micro: 0.625rem; /* 10px — chart ticks              */
+  --t-label: 0.6875rem; /* 11px — mono labels, nav         */
+  --t-small: 0.8125rem; /* 13px — metadata, captions       */
+  --t-body: 1rem; /* 16px — UI text                  */
+  --t-read: 1.0625rem; /* 17px — serif long-form          */
+  --t-lead: clamp(1.0625rem, 0.98rem + 0.38vw, 1.3125rem);
+  --t-title: clamp(1.5rem, 1.22rem + 1.25vw, 2.25rem);
+  --t-section: clamp(2rem, 1.3rem + 3.1vw, 3.75rem);
+  --t-display: clamp(2.75rem, 1.1rem + 7.4vw, 8.25rem);
+
+  /* ---- Type mechanics ---------------------------------------------------
+     Tracking is a design decision here, not a default. Geometric caps need
+     air; the display size needs the opposite. */
+  --track-wide: 0.34em; /* mono eyebrows, nav              */
+  --track-mid: 0.16em; /* small caps headings             */
+  --track-tight: -0.022em; /* display sizes                   */
+  --leading-flat: 0.94;
+  --leading-tight: 1.15;
+  --leading-body: 1.68;
+
+  /* ---- Space ------------------------------------------------------------
+     4px root. Named by intent at the top end so section rhythm is nameable. */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+  --s-9: 6rem;
+  --s-10: 9rem;
+  --s-gutter: clamp(1.25rem, 0.6rem + 2.6vw, 3.5rem);
+  --s-section: clamp(3.5rem, 2rem + 6vw, 8rem);
+
+  /* ---- Measure ----------------------------------------------------------- */
+  --w-page: 82rem;
+  --w-read: 34rem; /* ~62 characters of Spectral at 17px */
+  --w-narrow: 26rem;
+
+  /* ---- Motion -----------------------------------------------------------
+     `glide` is the house curve: a long tail, nothing bouncy. `snap` is for
+     state that must feel immediate (focus, palette open). */
+  --d-instant: 90ms;
+  --d-quick: 180ms;
+  --d-calm: 340ms;
+  --d-slow: 620ms;
+  --d-drift: 1200ms;
+  --e-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  --e-snap: cubic-bezier(0.3, 0, 0.2, 1);
+  --e-even: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ---- Depth ------------------------------------------------------------- */
+  --z-scene: 0;
+  --z-page: 1;
+  --z-nav: 40;
+  --z-rail: 45;
+  --z-palette: 60;
+
+  color-scheme: dark;
+}
+
+/* The scenes and the chart are the only motion on the site. When motion is
+   unwelcome, the tokens collapse rather than every rule needing a guard. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-instant: 1ms;
+    --d-quick: 1ms;
+    --d-calm: 1ms;
+    --d-slow: 1ms;
+    --d-drift: 1ms;
+  }
+}

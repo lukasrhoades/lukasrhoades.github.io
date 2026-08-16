@@ -1,0 +1,93 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import PageFooter from '../components/PageFooter.astro';
+import { findDestination } from '../data/destinations';
+import '../styles/page.css';
+
+const dest = findDestination('writing')!;
+
+// The intended clusters. Essays gather into these as they are written; each
+// one becomes its own galaxy on the chart.
+const subjects = [
+  {
+    term: 'Systems',
+    def: 'How things behave once they are large enough that no one holds the whole picture. Failure modes, boundaries, and the cost of a bad abstraction.',
+  },
+  {
+    term: 'Rendering',
+    def: 'Graphics from the arithmetic up. Signed distance fields, projections, colour, and what a GPU makes cheap that a CPU does not.',
+  },
+  {
+    term: 'Craft',
+    def: 'Typography, interface, and the argument that how a thing is made is part of what it is.',
+  },
+  {
+    term: 'Learning',
+    def: 'Notes from getting to the bottom of something — usually with the wrong turns left in, since those are the useful part.',
+  },
+];
+---
+
+<Base
+  title="Writing — Lukas Rhoades"
+  description="Essays and notes by Lukas Rhoades on systems, rendering, craft, and learning."
+  active="writing"
+>
+  <PageHeader dest={dest} />
+
+  <div class="shell">
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">01</span><span>Subjects</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          Essays gather rather than stream. Each of these is a cluster that will
+          fill in over time, and each one eventually becomes its own region of
+          the chart.
+        </p>
+        <dl class="terms">
+          {
+            subjects.map((s) => (
+              <div class="terms__row">
+                <dt class="terms__term">{s.term}</dt>
+                <dd class="terms__def">{s.def}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">02</span><span>Essays</span>
+      </p>
+      <div class="section__body">
+        <ul class="slots">
+          <li class="slot">
+            <span class="slot__name">First essay</span>
+            <span class="slot__rule" aria-hidden="true"></span>
+            <span class="slot__state">Drafting</span>
+          </li>
+          <li class="slot">
+            <span class="slot__name">Second essay</span>
+            <span class="slot__rule" aria-hidden="true"></span>
+            <span class="slot__state">Outlined</span>
+          </li>
+        </ul>
+
+        <div class="note">
+          <p class="note__title">Not published yet</p>
+          <p class="note__body">
+            Publishing a half-finished essay costs more than publishing nothing.
+            These go up when they hold together.
+          </p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <PageFooter active="writing" />
+</Base>

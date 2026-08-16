@@ -1,0 +1,238 @@
+---
+import { DESTINATIONS } from '../data/destinations';
+
+export interface Props {
+  active?: string;
+}
+const { active } = Astro.props;
+---
+
+<header class="nav">
+  <div class="nav__inner">
+    <!-- No aria-label here. An aria-label would replace the accessible name
+         with text that does not contain the visible words, which breaks voice
+         control: someone saying "click Lukas Rhoades" would not match. The
+         visible text is the name; "home" is appended for screen readers. -->
+    <a class="mark" href="/">
+      <span class="mark__name">Lukas Rhoades</span>
+      <span class="mark__role label label--dim">Software engineer</span>
+      <span class="visually-hidden">— home</span>
+    </a>
+
+    <nav class="nav__links" aria-label="Destinations">
+      <ul>
+        {
+          DESTINATIONS.map((d) => (
+            <li>
+              <a
+                href={d.href}
+                class:list={['navlink', { 'is-current': active === d.id }]}
+                style={`--dot: var(--c-${d.id})`}
+                aria-current={active === d.id ? 'page' : undefined}
+              >
+                <span class="navlink__dot" aria-hidden="true" />
+                <span class="navlink__text">{d.name}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <button class="hint" type="button" data-open-palette aria-haspopup="dialog">
+      <kbd>⌘</kbd><kbd>K</kbd>
+      <span class="visually-hidden">Open the command palette</span>
+    </button>
+  </div>
+</header>
+
+<style>
+  /* An instrument strip, not a nav bar: full-bleed, one hairline, no chrome.
+     It is the same on every page and never moves. */
+  .nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: var(--z-nav);
+  }
+
+  /* The scrim lives on a pseudo-element that overhangs the bar, so the fade
+     finishes in empty space. Ending it at the bar's own edge leaves a visible
+     step wherever the scene behind it is bright. */
+  .nav::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    bottom: -100%;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgb(6 7 11 / 0.95) 0%,
+      rgb(6 7 11 / 0.94) 30%,
+      rgb(6 7 11 / 0.72) 48%,
+      rgb(6 7 11 / 0.36) 66%,
+      rgb(6 7 11 / 0.1) 84%,
+      transparent 100%
+    );
+  }
+
+  .nav__inner {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s-5);
+    max-width: var(--w-page);
+    margin-inline: auto;
+    padding: var(--s-4) var(--s-gutter) var(--s-5);
+  }
+
+  /* ---- identity ---------------------------------------------------------- */
+  .mark {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15em;
+    margin-right: auto;
+  }
+
+  .mark__name {
+    font-family: var(--f-display);
+    font-size: var(--t-small);
+    font-weight: 500;
+    letter-spacing: var(--track-mid);
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--c-bone);
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  .mark__role {
+    font-size: var(--t-micro);
+    letter-spacing: 0.22em;
+    color: var(--c-mist);
+  }
+
+  .mark:hover .mark__name {
+    color: var(--c-ember);
+  }
+
+  /* ---- links ------------------------------------------------------------- */
+  .nav__links ul {
+    display: flex;
+    align-items: baseline;
+    gap: clamp(var(--s-4), 2.2vw, var(--s-6));
+    list-style: none;
+    padding: 0;
+  }
+
+  .navlink {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.55em;
+    font-family: var(--f-mono);
+    font-size: var(--t-label);
+    letter-spacing: var(--track-mid);
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--c-mist);
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  /* The dot is the destination's biome colour — the same colour marks it on
+     the star chart and tints its page. The nav teaches the map. */
+  .navlink__dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex: none;
+    translate: 0 -0.15em;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dot) 62%, transparent);
+    transition:
+      background var(--d-quick) var(--e-even),
+      box-shadow var(--d-quick) var(--e-even);
+  }
+
+  .navlink:hover,
+  .navlink:focus-visible {
+    color: var(--c-bone);
+  }
+
+  .navlink:hover .navlink__dot {
+    background: var(--dot);
+    box-shadow:
+      inset 0 0 0 1px var(--dot),
+      0 0 8px color-mix(in srgb, var(--dot) 70%, transparent);
+  }
+
+  .navlink.is-current {
+    color: var(--c-bone);
+  }
+
+  .navlink.is-current .navlink__dot {
+    background: var(--dot);
+    box-shadow:
+      inset 0 0 0 1px var(--dot),
+      0 0 9px color-mix(in srgb, var(--dot) 55%, transparent);
+  }
+
+  /* ---- palette hint ------------------------------------------------------ */
+  .hint {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+    opacity: 0.62;
+    transition: opacity var(--d-quick) var(--e-even);
+  }
+
+  .hint:hover {
+    opacity: 1;
+  }
+
+  kbd {
+    font-family: var(--f-mono);
+    font-size: var(--t-micro);
+    line-height: 1;
+    color: var(--c-mist);
+    padding: 4px 5px 3px;
+    border: 1px solid var(--line-soft);
+    border-radius: 2px;
+  }
+
+  /* ---- narrow ------------------------------------------------------------ */
+  @media (max-width: 46rem) {
+    .nav__inner {
+      flex-wrap: wrap;
+      row-gap: var(--s-3);
+      padding-bottom: var(--s-3);
+      align-items: center;
+    }
+
+    .mark {
+      margin-right: auto;
+    }
+
+    .hint {
+      display: none;
+    }
+
+    .nav__links {
+      order: 3;
+      width: 100%;
+      /* Four short words fit a phone; if a fifth destination ever lands here,
+         this scrolls rather than wrapping into a second bar. */
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-block: 2px;
+    }
+
+    .nav__links::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nav__links ul {
+      gap: var(--s-5);
+      min-width: max-content;
+    }
+  }
+</style>

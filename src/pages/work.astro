@@ -1,0 +1,111 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import PageFooter from '../components/PageFooter.astro';
+import { findDestination } from '../data/destinations';
+import '../styles/page.css';
+
+const dest = findDestination('work')!;
+
+// What a finished entry contains. This is the method, not a list of projects —
+// it is true today and it tells a reader what they will get when the entries
+// land.
+const method = [
+  {
+    term: 'The problem',
+    def: 'What was actually wrong, stated before any solution appears. Most write-ups skip this and become feature tours.',
+  },
+  {
+    term: 'The approach',
+    def: 'The design that was chosen, the two or three that were not, and the constraint that decided between them.',
+  },
+  {
+    term: 'What broke',
+    def: 'The failure that was not anticipated. This is usually the only part worth reading, so it is not buried at the end.',
+  },
+  {
+    term: 'What I would change',
+    def: 'Written after living with the thing for a while, which is the only vantage point that produces an honest answer.',
+  },
+];
+---
+
+<Base
+  title="Work — Lukas Rhoades"
+  description="Projects and case studies by Lukas Rhoades: what the problem was, what was built, what broke, and what would change."
+  active="work"
+>
+  <PageHeader dest={dest} />
+
+  <div class="shell">
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">01</span><span>Method</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          A screenshot and a stack list tell you almost nothing about whether
+          someone can build. So every entry here is written the same way, and
+          it is the same four questions each time.
+        </p>
+        <dl class="terms">
+          {
+            method.map((m) => (
+              <div class="terms__row">
+                <dt class="terms__term">{m.term}</dt>
+                <dd class="terms__def">{m.def}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">02</span><span>Entries</span>
+      </p>
+      <div class="section__body">
+        <ul class="slots">
+          <li class="slot">
+            <span class="slot__name">First case study</span>
+            <span class="slot__rule" aria-hidden="true"></span>
+            <span class="slot__state">In transit</span>
+          </li>
+          <li class="slot">
+            <span class="slot__name">Second case study</span>
+            <span class="slot__rule" aria-hidden="true"></span>
+            <span class="slot__state">In transit</span>
+          </li>
+          <li class="slot">
+            <span class="slot__name">Third case study</span>
+            <span class="slot__rule" aria-hidden="true"></span>
+            <span class="slot__state">In transit</span>
+          </li>
+        </ul>
+
+        <div class="note">
+          <p class="note__title">Nothing here yet</p>
+          <p class="note__body">
+            The write-ups are being drafted rather than rushed. Until they land,
+            the source for this site — including the shader on the landing page —
+            is the most direct sample available.
+          </p>
+        </div>
+
+        <p>
+          <a
+            class="linkout"
+            href="https://github.com/lukasrhoades"
+            rel="noopener"
+          >
+            <span>Code on GitHub</span>
+            <span class="linkout__arrow" aria-hidden="true">↗</span>
+          </a>
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <PageFooter active="work" />
+</Base>

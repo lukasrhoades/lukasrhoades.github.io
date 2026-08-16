@@ -1,0 +1,313 @@
+---
+import Base from '../layouts/Base.astro';
+import WarpField from '../components/WarpField.astro';
+import StarChart from '../components/StarChart.astro';
+---
+
+<Base
+  title="Lukas Rhoades — Software engineer"
+  description="Personal site of Lukas Rhoades, a software engineer. Hand-written WebGL, hand-set type, and a star chart of everything worth reading here."
+  atmosphere={false}
+>
+  <WarpField />
+
+  <section class="hero" data-hero>
+    <div class="shell hero__inner">
+      <h1 class="hero__title arrive">The long way out.</h1>
+      <p class="lead hero__lead arrive" style="--arrive-delay: 140ms">
+        Everything here is hand-built: the shader behind this page, the type it's
+        set in, the chart below it. Four destinations — take any of them.
+      </p>
+    </div>
+
+    <!-- The throttle. A hairline across the foot of the frame that fills as the
+         field accelerates. It is the only instrument on the landing, and it
+         exists to make the press-and-hold legible rather than hidden.
+
+         Hidden until the scene is actually running and actually accelerable.
+         Without JavaScript, without WebGL, or under reduced motion there is
+         nothing behind this control, and a label reading "hold to accelerate"
+         over a dead control is worse than no control at all. -->
+    <div class="throttle" data-throttle-rail hidden>
+      <button class="throttle__grip" type="button" data-throttle>
+        <span class="label throttle__word">Hold to accelerate</span>
+      </button>
+      <div class="throttle__rail" aria-hidden="true">
+        <div class="throttle__fill" data-throttle-fill></div>
+      </div>
+      <output class="label throttle__value" data-throttle-value aria-live="off">0.00 c</output>
+    </div>
+
+    <a class="hero__down" href="#chart">
+      <span class="label">Star chart</span>
+      <svg viewBox="0 0 10 16" aria-hidden="true" focusable="false">
+        <path d="M5 0v14M1 10l4 4 4-4" />
+      </svg>
+    </a>
+  </section>
+
+  <StarChart />
+</Base>
+
+<style>
+  .hero {
+    position: relative;
+    z-index: var(--z-page);
+    min-height: 100svh;
+    display: grid;
+    align-content: end;
+    padding-bottom: clamp(6.5rem, 15vh, 10rem);
+    /* Press-and-hold lives here, so the section must accept pointer events even
+       though everything painted behind it does not. */
+    touch-action: pan-y;
+  }
+
+  /* A soft well under the type. Local rather than a full-width scrim, so the
+     field stays visible everywhere the text is not. */
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--well, 1);
+    transition: opacity var(--d-slow) var(--e-even);
+    background:
+      radial-gradient(
+        78% 62% at 16% 84%,
+        rgb(4 5 9 / 0.9) 0%,
+        rgb(4 5 9 / 0.58) 38%,
+        transparent 74%
+      ),
+      linear-gradient(to top, rgb(4 5 9 / 0.72) 0%, transparent 22%);
+  }
+
+  /* The field gets much brighter at speed, so the well under the type deepens
+     to match. Without this the lead line washes out exactly when someone is
+     playing with the throttle. */
+  .hero.is-accelerating::before {
+    --well: 1.5;
+  }
+
+  .hero__inner {
+    position: relative;
+  }
+
+  .hero__title {
+    font-family: var(--f-display);
+    font-size: var(--t-display);
+    font-weight: 200;
+    letter-spacing: var(--track-tight);
+    line-height: var(--leading-flat);
+    color: var(--c-bone);
+    max-width: 14ch;
+    text-wrap: balance;
+    margin-bottom: var(--s-5);
+  }
+
+  .hero__lead {
+    max-width: 33rem;
+    color: var(--c-fog);
+  }
+
+  /* ---- throttle ---------------------------------------------------------- */
+  .throttle[hidden] {
+    display: none;
+  }
+
+  .throttle {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    opacity: var(--chrome, 1);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: var(--s-4);
+    padding: 0 var(--s-gutter) var(--s-5);
+  }
+
+  .throttle__word,
+  .throttle__value {
+    font-size: var(--t-micro);
+    letter-spacing: 0.22em;
+    color: var(--c-dust);
+    transition: color var(--d-calm) var(--e-even);
+    white-space: nowrap;
+  }
+
+  .throttle__value {
+    font-variant-numeric: tabular-nums;
+    justify-self: end;
+  }
+
+  .throttle__grip {
+    display: block;
+    text-align: left;
+  }
+
+  .throttle__rail {
+    position: relative;
+    height: 1px;
+    background: var(--line-soft);
+    overflow: hidden;
+  }
+
+  .throttle__fill {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--c-spice) 30%, transparent),
+      var(--c-ember)
+    );
+    box-shadow: 0 0 10px color-mix(in srgb, var(--c-ember) 70%, transparent);
+    transform: scaleX(var(--v, 0));
+    transform-origin: left center;
+    will-change: transform;
+  }
+
+  .hero.is-accelerating .throttle__word,
+  .hero.is-accelerating .throttle__value,
+  .throttle__grip:hover .throttle__word,
+  .throttle__grip:focus-visible .throttle__word {
+    color: var(--c-ember);
+  }
+
+  /* ---- scroll cue -------------------------------------------------------- */
+  .hero__down {
+    position: absolute;
+    right: var(--s-gutter);
+    bottom: clamp(3.25rem, 7vh, 4.5rem);
+    opacity: var(--chrome, 1);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-3);
+    color: var(--c-mist);
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  .hero__down .label {
+    font-size: var(--t-micro);
+    letter-spacing: 0.22em;
+    color: inherit;
+  }
+
+  .hero__down svg {
+    width: 9px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    overflow: visible;
+  }
+
+  .hero__down:hover {
+    color: var(--c-bone);
+  }
+
+  .hero__down svg path {
+    animation: sink 3.6s var(--e-even) infinite;
+  }
+
+  @keyframes sink {
+    0%,
+    62%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.75;
+    }
+    32% {
+      transform: translateY(3px);
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero__down svg path {
+      animation: none;
+    }
+  }
+
+  @media (max-width: 46rem) {
+    .hero {
+      padding-bottom: clamp(7.5rem, 20vh, 11rem);
+    }
+
+    .hero__title {
+      max-width: 11ch;
+    }
+
+    /* On a phone the two readouts and the rail would collide; the label carries
+       the instruction and the rail moves under it. */
+    .throttle {
+      grid-template-columns: 1fr auto;
+      row-gap: var(--s-3);
+      padding-bottom: var(--s-4);
+    }
+
+    .throttle__rail {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .hero__down {
+      bottom: clamp(4.75rem, 12vh, 6rem);
+    }
+  }
+</style>
+
+<script>
+  import { createWarpField } from '../scripts/warp';
+
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-warp-canvas]');
+  const hero = document.querySelector<HTMLElement>('[data-hero]');
+  const fill = document.querySelector<HTMLElement>('[data-throttle-fill]');
+  const value = document.querySelector<HTMLElement>('[data-throttle-value]');
+
+  if (canvas && hero) {
+    let shown = -1;
+
+    const boot = () => {
+      const rail = document.querySelector<HTMLElement>('[data-throttle-rail]');
+
+      const handle = createWarpField({
+        canvas,
+        surface: hero,
+
+        // The throttle appears only once the field is genuinely animating, and
+        // withdraws if the scene stands down. A control that does nothing is
+        // worse than no control.
+        onReady() {
+          if (rail) rail.hidden = false;
+        },
+        onRetire() {
+          if (rail) rail.hidden = true;
+        },
+
+        onSpeed(s) {
+          if (fill) fill.style.setProperty('--v', s.toFixed(4));
+          // Two decimals is the readable resolution; skip the DOM write when
+          // the displayed value has not actually changed. Capped at 0.99
+          // because the throttle asymptotes and nothing reaches c.
+          const shownNow = Math.min(99, Math.round(s * 100));
+          if (value && shownNow !== shown) {
+            shown = shownNow;
+            value.textContent = `${(shownNow / 100).toFixed(2)} c`;
+          }
+        },
+      });
+
+      // No WebGL at all: the composed still is already on screen underneath,
+      // so there is nothing to swap in.
+      if (!handle) canvas.remove();
+    };
+
+    // First paint belongs to the text. The scene starts after it.
+    if ('requestIdleCallback' in window) {
+      requestIdleCallback(boot, { timeout: 900 });
+    } else {
+      setTimeout(boot, 120);
+    }
+  }
+</script>

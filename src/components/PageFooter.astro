@@ -1,0 +1,79 @@
+---
+import { DESTINATIONS } from '../data/destinations';
+
+export interface Props {
+  active: string;
+}
+const { active } = Astro.props;
+
+const i = DESTINATIONS.findIndex((d) => d.id === active);
+const next = DESTINATIONS[(i + 1) % DESTINATIONS.length]!;
+---
+
+<footer class="foot shell">
+  <a class="foot__next" href={next.href} style={`--dot: var(--c-${next.id})`}>
+    <span class="label foot__cue">Next destination</span>
+    <span class="foot__name">{next.name}</span>
+    <span class="label foot__path">{next.href}</span>
+  </a>
+
+  <a class="foot__chart" href="/#chart">
+    <span class="label">Back to the chart</span>
+  </a>
+</footer>
+
+<style>
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--s-6);
+    padding-top: clamp(4rem, 10vw, 7rem);
+    padding-bottom: clamp(3rem, 8vw, 5rem);
+    margin-top: var(--s-8);
+    border-top: 1px solid var(--line-faint);
+  }
+
+  .foot__next {
+    display: grid;
+    gap: var(--s-2);
+  }
+
+  .foot__cue {
+    color: var(--c-dust);
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  .foot__name {
+    font-family: var(--f-display);
+    font-size: clamp(1.75rem, 1.2rem + 2.4vw, 3rem);
+    font-weight: 200;
+    letter-spacing: var(--track-tight);
+    line-height: 1.05;
+    color: var(--c-bone);
+  }
+
+  .foot__path {
+    color: var(--dot);
+    letter-spacing: 0.2em;
+  }
+
+  .foot__next:hover .foot__cue {
+    color: var(--dot);
+  }
+
+  .foot__chart {
+    color: var(--c-dust);
+    padding-bottom: 0.5rem;
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  .foot__chart .label {
+    color: inherit;
+  }
+
+  .foot__chart:hover {
+    color: var(--c-bone);
+  }
+</style>

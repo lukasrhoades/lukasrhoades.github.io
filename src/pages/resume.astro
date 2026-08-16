@@ -1,0 +1,81 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import PageFooter from '../components/PageFooter.astro';
+import { findDestination } from '../data/destinations';
+import '../styles/page.css';
+
+const dest = findDestination('resume')!;
+
+const sections = [
+  { name: 'Education', state: 'Pending' },
+  { name: 'Experience', state: 'Pending' },
+  { name: 'Projects', state: 'Pending' },
+  { name: 'Tools', state: 'Pending' },
+];
+---
+
+<Base
+  title="Resume — Lukas Rhoades"
+  description="The conventional version: education, experience, projects, and tools, structured to be read in under a minute."
+  active="resume"
+>
+  <PageHeader dest={dest} />
+
+  <div class="shell">
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">01</span><span>One page</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          Four sections, no summary paragraph, no skill bars. If you have forty
+          seconds, this is the page to be on — it is built to be scanned in that
+          order and to stop there.
+        </p>
+
+        <ul class="slots">
+          {
+            sections.map((s) => (
+              <li class="slot">
+                <span class="slot__name">{s.name}</span>
+                <span class="slot__rule" aria-hidden="true" />
+                <span class="slot__state">{s.state}</span>
+              </li>
+            ))
+          }
+        </ul>
+
+        <div class="note">
+          <p class="note__title">Not filled in yet</p>
+          <p class="note__body">
+            This site's structure went up before its contents did. The sections
+            above are the shape the finished page takes; a downloadable PDF
+            follows once they are written.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">02</span><span>Meanwhile</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          The fastest read on how I work is the colophon on the
+          <a href="/about">about page</a>, which accounts for every technical
+          decision behind this site, or the source itself.
+        </p>
+        <p>
+          <a class="linkout" href="https://github.com/lukasrhoades" rel="noopener">
+            <span>GitHub</span>
+            <span class="linkout__arrow" aria-hidden="true">↗</span>
+          </a>
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <PageFooter active="resume" />
+</Base>

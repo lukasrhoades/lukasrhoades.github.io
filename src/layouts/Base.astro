@@ -1,0 +1,124 @@
+---
+import '../styles/fonts.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import SiteNav from '../components/SiteNav.astro';
+import CommandPalette from '../components/CommandPalette.astro';
+
+export interface Props {
+  title: string;
+  description: string;
+  /** Which destination is current, for the nav and the page atmosphere. */
+  active?: 'work' | 'writing' | 'about' | 'resume';
+  /** The landing page draws its own scene; destination pages get a static
+   *  CSS atmosphere instead, which keeps them instant. */
+  atmosphere?: boolean;
+}
+
+const { title, description, active, atmosphere = true } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://lukasrhoades.github.io');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical.href} />
+    <meta name="theme-color" content="#06070b" />
+    <meta name="color-scheme" content="dark" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical.href} />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!-- Only the two faces needed for first paint. Spectral arrives with swap. -->
+    <link
+      rel="preload"
+      href="/fonts/jost-var.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+    <link
+      rel="preload"
+      href="/fonts/plexmono-400.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+  </head>
+
+  <body data-page={active ?? 'home'} class={atmosphere ? 'has-atmosphere' : ''}>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <SiteNav active={active} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <CommandPalette />
+
+    <style define:vars={{ accent: active ? `var(--c-${active})` : 'var(--c-spice)' }}>
+      /* Destination pages get a still atmosphere tinted with their biome
+         colour: a low light source below the horizon of the frame and a cold
+         wash above it. No canvas, no JS, nothing to wait for. */
+      body.has-atmosphere::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: var(--z-scene);
+        pointer-events: none;
+        /* Kept deliberately dim. The peak luminance of this gradient is what
+           sets the floor for every quiet text colour on the page, so it is
+           budgeted rather than eyeballed: bright enough to read as a light
+           source below the frame, dark enough that `dust` still clears AA
+           sitting on top of it. */
+        background:
+          radial-gradient(
+            125% 78% at 50% 118%,
+            color-mix(in srgb, var(--accent) 13%, transparent) 0%,
+            color-mix(in srgb, var(--accent) 4%, transparent) 40%,
+            transparent 70%
+          ),
+          radial-gradient(
+            90% 60% at 82% -12%,
+            color-mix(in srgb, var(--c-writing) 6%, transparent) 0%,
+            transparent 62%
+          ),
+          linear-gradient(180deg, #080a10 0%, var(--c-void) 46%, #04050a 100%);
+      }
+
+      /* A single hairline where the atmosphere meets the ground. It is the only
+         horizon on the site, and it is a line of light, not a landscape. */
+      body.has-atmosphere::after {
+        content: '';
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 1px;
+        z-index: var(--z-scene);
+        pointer-events: none;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          color-mix(in srgb, var(--accent) 42%, transparent) 34%,
+          color-mix(in srgb, var(--accent) 62%, transparent) 52%,
+          transparent 100%
+        );
+        opacity: 0.55;
+      }
+
+      main {
+        position: relative;
+        z-index: var(--z-page);
+        outline: none;
+      }
+    </style>
+  </body>
+</html>

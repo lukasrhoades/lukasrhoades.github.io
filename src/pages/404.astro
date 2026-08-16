@@ -1,0 +1,101 @@
+---
+import Base from '../layouts/Base.astro';
+import { DESTINATIONS } from '../data/destinations';
+import '../styles/page.css';
+---
+
+<Base
+  title="Off the chart — Lukas Rhoades"
+  description="That address is not a destination on this site."
+>
+  <div class="shell lost">
+    <p class="label lost__code">404</p>
+    <h1 class="lost__title">Off the chart</h1>
+    <p class="prose lost__body">
+      That address is not one of the four. The whole map is below, or press
+      <kbd class="lost__kbd">⌘K</kbd> and start typing.
+    </p>
+
+    <ul class="slots lost__list">
+      {
+        DESTINATIONS.map((d) => (
+          <li class="slot">
+            <a class="lost__link" href={d.href} style={`--dot: var(--c-${d.id})`}>
+              <span class="lost__dot" aria-hidden="true" />
+              <span class="slot__name">{d.name}</span>
+            </a>
+            <span class="slot__rule" aria-hidden="true" />
+            <span class="slot__state">{d.href}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Base>
+
+<style>
+  .lost {
+    min-height: 100svh;
+    display: grid;
+    align-content: center;
+    gap: var(--s-4);
+    padding-block: clamp(8rem, 20vh, 12rem) var(--s-8);
+    max-width: 46rem;
+  }
+
+  .lost__code {
+    color: var(--c-spice);
+    letter-spacing: 0.3em;
+  }
+
+  .lost__title {
+    font-family: var(--f-display);
+    font-size: var(--t-section);
+    font-weight: 200;
+    letter-spacing: var(--track-tight);
+    line-height: var(--leading-flat);
+    color: var(--c-bone);
+  }
+
+  .lost__body {
+    margin-bottom: var(--s-4);
+  }
+
+  .lost__kbd {
+    font-family: var(--f-mono);
+    font-size: 0.8em;
+    color: var(--c-bone);
+    padding: 2px 5px;
+    border: 1px solid var(--line-soft);
+    border-radius: 2px;
+  }
+
+  .lost__list {
+    width: 100%;
+  }
+
+  .lost__link {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--s-3);
+    color: var(--c-bone);
+  }
+
+  .lost__link .slot__name {
+    color: inherit;
+    transition: color var(--d-quick) var(--e-even);
+  }
+
+  .lost__link:hover .slot__name {
+    color: var(--dot);
+  }
+
+  .lost__dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--dot);
+    flex: none;
+    translate: 0 -0.2em;
+  }
+</style>

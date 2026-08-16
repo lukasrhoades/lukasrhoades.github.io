@@ -1,0 +1,103 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import PageFooter from '../components/PageFooter.astro';
+import { findDestination } from '../data/destinations';
+import '../styles/page.css';
+
+const dest = findDestination('about')!;
+
+// Everything in the colophon is a statement about this repository and can be
+// checked against it. Numbers here are measured from the production build.
+const colophon = [
+  {
+    term: 'The scene',
+    def: 'A hand-written WebGL fragment shader on a fullscreen triangle. Stars live on a jittered grid in log-polar space around the vanishing point, which makes travel a translation, makes each motion streak an exact segment rather than a smear, and keeps the neighbourhood search to nine cells per layer. Five layers form an octave ladder — angular density doubles as star size falls — so each one covers a different band of the frame and the field stays even instead of collapsing into a rosette at the centre. There is no 3D library; with no scene graph, there would be nothing for one to do.',
+  },
+  {
+    term: 'Type',
+    def: 'Jost for display and interface, a Futura revival and so the lineage of mid-century aerospace signage. Spectral for reading, a serif drawn for screens. IBM Plex Mono for labels, coordinates, and paths. Latin subsets, self-hosted, two of them preloaded.',
+  },
+  {
+    term: 'CSS',
+    def: 'Hand-rolled, on a documented token layer for colour, type, space, and motion. No framework, no component kit, no utility classes. The palette is one warm/cold opposition, and the shader is tinted from the same axis.',
+  },
+  {
+    term: 'Build',
+    def: 'Astro with static output, no client framework, and no runtime dependencies. Deployed to GitHub Pages by GitHub Actions on every push to the default branch.',
+  },
+  {
+    term: 'Getting around',
+    def: 'The chart is a way to look, never the only way to move. Every destination has a plain address that renders on its own, a persistent text navigation sits on every page, and ⌘K opens a command palette. Nothing on this site is reachable only by travelling to it.',
+  },
+  {
+    term: 'When things are off',
+    def: 'Without WebGL, the field falls back to a composed gradient. Without JavaScript, every page still renders in full. With prefers-reduced-motion set, the field draws one still frame and stops.',
+  },
+];
+---
+
+<Base
+  title="About — Lukas Rhoades"
+  description="Background on Lukas Rhoades, and a colophon covering how this site is built: hand-written WebGL, self-hosted type, and hand-rolled CSS."
+  active="about"
+>
+  <PageHeader dest={dest} />
+
+  <div class="shell">
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">01</span><span>Who</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          <strong>Lukas Rhoades</strong> — a software engineer, recently out of
+          school, building toward work where the details are allowed to matter.
+        </p>
+        <div class="note">
+          <p class="note__title">Being written</p>
+          <p class="note__body">
+            The longer version of this section — where I studied, what I have
+            worked on, and what I am looking for next — is still being drafted.
+            The colophon below is finished, and says more about how I work than
+            a biography would.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="label section__label">
+        <span class="section__index">02</span><span>Colophon</span>
+      </p>
+      <div class="section__body">
+        <p class="prose">
+          This site is the argument, so it is worth saying plainly how it was
+          made. Every claim below can be checked against the repository.
+        </p>
+        <dl class="terms">
+          {
+            colophon.map((c) => (
+              <div class="terms__row">
+                <dt class="terms__term">{c.term}</dt>
+                <dd class="terms__def">{c.def}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p>
+          <a
+            class="linkout"
+            href="https://github.com/lukasrhoades/lukasrhoades.github.io"
+            rel="noopener"
+          >
+            <span>Source for this site</span>
+            <span class="linkout__arrow" aria-hidden="true">↗</span>
+          </a>
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <PageFooter active="about" />
+</Base>

@@ -1,0 +1,70 @@
+---
+// The scene layer for the landing page. The fallback underneath is not a
+// placeholder — it is the page's appearance whenever WebGL or JavaScript is
+// unavailable, so it is composed rather than generated.
+---
+
+<div class="scene" aria-hidden="true">
+  <div class="scene__still"></div>
+  <canvas class="scene__canvas" data-warp-canvas></canvas>
+</div>
+
+<style>
+  .scene {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-scene);
+    pointer-events: none;
+    background: var(--c-void);
+    /* Driven directly by scroll — deliberately untransitioned, so the scene
+       recedes in step with the page rather than trailing behind it. */
+    opacity: var(--scene-fade, 1);
+  }
+
+  /* ---- static composition ------------------------------------------------
+     Four stacked gradients: a warm core where the vanishing point sits, the
+     cold dust band on its diagonal, a cool wash from the upper edge, and the
+     ground. No fake stars — a still frame of a starfield is a texture, and a
+     bad one. This reads as depth instead. */
+  .scene__still {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(
+        44% 52% at 65% 44%,
+        rgb(120 96 66 / 0.3) 0%,
+        rgb(52 46 46 / 0.13) 34%,
+        transparent 70%
+      ),
+      linear-gradient(
+        118deg,
+        transparent 26%,
+        rgb(46 60 92 / 0.2) 44%,
+        rgb(96 82 66 / 0.13) 54%,
+        transparent 72%
+      ),
+      radial-gradient(90% 62% at 22% -8%, rgb(38 52 84 / 0.26) 0%, transparent 64%),
+      linear-gradient(180deg, #080a11 0%, #06070b 52%, #040509 100%);
+  }
+
+  /* The canvas cross-fades over the still once the first frame is on screen,
+     so there is never a flash of empty black between paint and init. */
+  .scene__canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity var(--d-drift) var(--e-even);
+  }
+
+  .scene__canvas.is-live {
+    opacity: 1;
+  }
+
+  /* If the GPU drops the context, fall back to the composed still rather than
+     leaving a black rectangle. */
+  .scene__canvas.is-lost {
+    opacity: 0;
+  }
+</style>
