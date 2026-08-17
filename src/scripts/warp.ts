@@ -377,7 +377,15 @@ export function createWarpField(opts: Options): WarpHandle | null {
       costSkip--;
       return;
     }
-    if (frameMs <= 0 || frameMs > STALL_MS) {
+    // A stall is the loop not running — a hidden tab, a GC pause, the
+    // debugger — and it says nothing about how fast the scene draws, so it is
+    // discarded. But a long frame is only a stall if the time went somewhere
+    // else: when our own submit was expensive, the frame was slow because this
+    // scene is too costly for the device, which is exactly the signal the
+    // governor exists to act on. Discarding those was letting a machine that
+    // could not draw a single frame inside 250ms look idle forever.
+    const stalled = frameMs > STALL_MS && submitMs <= SLOW_SUBMIT_MS;
+    if (frameMs <= 0 || stalled) {
       resetCost(0);
       return;
     }
