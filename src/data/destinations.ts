@@ -27,8 +27,6 @@ export type Destination = {
   keywords: string[];
   /** Position and body radius in the chart's 1000x620 coordinate space. */
   chart: { x: number; y: number; r: number };
-  /** Which side of the body its label hangs off. */
-  labelSide: 'right' | 'left';
 };
 
 export const DESTINATIONS: Destination[] = [
@@ -41,7 +39,6 @@ export const DESTINATIONS: Destination[] = [
       'Things I have built, and what building them taught me. Each entry gets a full write-up rather than a screenshot and a link.',
     keywords: ['projects', 'portfolio', 'case studies', 'engineering', 'code'],
     chart: { x: 232, y: 250, r: 17 },
-    labelSide: 'right',
   },
   {
     id: 'writing',
@@ -52,7 +49,6 @@ export const DESTINATIONS: Destination[] = [
       'Longer thinking about systems, tools, and the parts of computing that reward patience. Essays cluster by subject as they accumulate.',
     keywords: ['essays', 'blog', 'notes', 'posts', 'articles', 'research'],
     chart: { x: 600, y: 132, r: 11 },
-    labelSide: 'right',
   },
   {
     id: 'about',
@@ -63,7 +59,6 @@ export const DESTINATIONS: Destination[] = [
       'Who is behind this, what I care about in software, and an accounting of how this site was made.',
     keywords: ['bio', 'contact', 'colophon', 'me', 'background'],
     chart: { x: 372, y: 424, r: 9.5 },
-    labelSide: 'right',
   },
   {
     id: 'resume',
@@ -74,7 +69,6 @@ export const DESTINATIONS: Destination[] = [
       'The conventional version: education, experience, and the tools I reach for. Structured to be read in under a minute.',
     keywords: ['cv', 'experience', 'education', 'skills', 'hire', 'download'],
     chart: { x: 742, y: 356, r: 7 },
-    labelSide: 'right',
   },
 ];
 

@@ -377,9 +377,11 @@ const ticks = Array.from({ length: 21 }, (_, i) => {
     pointer-events: none;
   }
 
-  /* Attending to one body means the others recede. */
-  .chart.is-charted:has(.body:hover) .body:not(:hover),
-  .chart.is-charted:has(.body:focus-visible) .body:not(:focus-visible) {
+  /* Attending to one body means the others recede. Gated on the chart not
+     being held back rather than on it having arrived, so the interaction is
+     there for a visitor whose chart was never held back at all. */
+  .chart:not(.is-pending):has(.body:hover) .body:not(:hover),
+  .chart:not(.is-pending):has(.body:focus-visible) .body:not(:focus-visible) {
     opacity: 0.34;
   }
 

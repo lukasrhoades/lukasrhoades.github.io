@@ -170,20 +170,26 @@ export function createWarpField(opts: Options): WarpHandle | null {
     return true;
   }
 
-  /** Poll for completion without ever blocking on the driver. */
+  /** How long to leave the driver alone before the one unavoidable blocking
+   *  read, on drivers with no completion flag to poll. */
+  const BLIND_LINK_WAIT_MS = 300;
+
+  /** Wait for the program without ever asking the driver from the task that
+   *  started the link. With the extension, poll the completion flag, which
+   *  never blocks. Without it the status read itself is the blocking call, so
+   *  it is pushed past first paint and a further wait: by the time the thread
+   *  asks, the driver has been compiling in the background all along. */
   function whenLinked(then: () => void, fail: () => void) {
     const tick = () => {
       if (disposed) return;
-      const ready = COMPLETION
-        ? gl!.getProgramParameter(prog!, COMPLETION)
-        : true; // no extension: accept one blocking check rather than spin
-      if (!ready) {
+      if (COMPLETION && !gl!.getProgramParameter(prog!, COMPLETION)) {
         setTimeout(tick, 16);
         return;
       }
       finishLink() ? then() : fail();
     };
-    tick();
+    if (COMPLETION) tick();
+    else requestAnimationFrame(() => setTimeout(tick, BLIND_LINK_WAIT_MS));
   }
 
   const layers = lowPower ? LAYERS_LOW : LAYERS_FULL;
@@ -232,13 +238,23 @@ export function createWarpField(opts: Options): WarpHandle | null {
    *  resolution change have nothing meaningful to compare against. */
   let costSkip = 2;
 
-  /** Frame interval, in ms, that counts as slow. Deliberately well past a
-   *  30Hz display's 33ms: a refresh cap is not the scene being too expensive,
-   *  and stepping down for it would punish a device that is coping fine. */
+  /** Frame interval, in ms, that counts as slow whatever the display is doing.
+   *  Deliberately well past a 30Hz display's 33ms: a refresh cap is not the
+   *  scene being too expensive, and stepping down for it would punish a device
+   *  that is coping fine. */
   const SLOW_FRAME_MS = 42;
-  /** Below this the device has room to spare at 60Hz or better. Between the
-   *  two the governor holds still. */
-  const FAST_FRAME_MS = 20;
+  /** The rhythm the display actually keeps, learned from the frames it
+   *  delivers, so a device pinned at 30fps is judged against its own 33ms
+   *  rather than against 60Hz. Held inside the range of real refresh cadences:
+   *  a steadier interval than this is a fast panel, a slower one is the scene
+   *  failing to keep up rather than a panel to defer to. */
+  let cadenceMs = 16.7;
+  const CADENCE_MIN = 7;
+  const CADENCE_MAX = 34;
+  /** How far past the cadence a frame lands before it counts against the
+   *  scene, and how close it stays to count as comfortable. */
+  const SLOW_RATIO = 1.4;
+  const EASY_RATIO = 1.25;
   /** Submit cost that means the driver is doing the rasterising on the CPU. */
   const SLOW_SUBMIT_MS = 12;
   /** Longer than any frame this scene can produce: a hidden tab, a GC pause,
@@ -349,9 +365,12 @@ export function createWarpField(opts: Options): WarpHandle | null {
    * removes itself and the composed gradient underneath becomes the design.
    * A run of comfortably fast frames earns one step back.
    *
-   * Only sustained cost counts. A frame that follows a pause, a resolution
-   * change or a stall is discarded rather than counted, so nothing retires the
-   * scene except the device genuinely failing to keep up with it.
+   * Only sustained cost counts, and only relative to the rhythm the display is
+   * keeping. A frame that follows a pause, a resolution change or a stall is
+   * discarded rather than counted; a frame in step with the display pays one
+   * earlier slow frame back, so a scattering of hitches can never add up over a
+   * session into a stand-down. Nothing retires the scene except the device
+   * genuinely failing to keep up with it.
    */
   function governQuality(submitMs: number, frameMs: number) {
     if (costSkip > 0) {
@@ -363,38 +382,54 @@ export function createWarpField(opts: Options): WarpHandle | null {
       return;
     }
 
-    if (frameMs > SLOW_FRAME_MS || submitMs > SLOW_SUBMIT_MS) {
+    // Follows quick frames readily and slow ones grudgingly, so the estimate
+    // settles on the cadence the display holds rather than on a hitch.
+    const follow = frameMs < cadenceMs ? 0.1 : 0.02;
+    cadenceMs = Math.min(
+      CADENCE_MAX,
+      Math.max(CADENCE_MIN, cadenceMs + (frameMs - cadenceMs) * follow)
+    );
+
+    if (frameMs > Math.max(SLOW_FRAME_MS, cadenceMs * SLOW_RATIO) || submitMs > SLOW_SUBMIT_MS) {
       slowFrames++;
       fastFrames = 0;
-    } else if (frameMs < FAST_FRAME_MS && submitMs < 4) {
-      fastFrames++;
-      slowFrames = 0;
+    } else {
+      if (slowFrames > 0) slowFrames--;
+      if (frameMs <= cadenceMs * EASY_RATIO && submitMs < 4) fastFrames++;
+      else fastFrames = 0;
     }
 
     if (slowFrames >= 12) {
-      slowFrames = 0;
       if (qualityIndex < QUALITY_STEPS.length - 1) {
-        qualityIndex++;
-        quality = QUALITY_STEPS[qualityIndex]!;
-        width = 0;
-        resize();
+        step(qualityIndex + 1);
       } else {
         // Out of headroom. Retire rather than stutter.
         retire();
       }
     } else if (fastFrames >= 240 && qualityIndex > 0) {
-      fastFrames = 0;
-      qualityIndex--;
-      quality = QUALITY_STEPS[qualityIndex]!;
-      width = 0;
-      resize();
+      step(qualityIndex - 1);
     }
   }
 
-  /** Stand down permanently and hand the frame back to the static gradient. */
+  /** Move to another resolution step. The measurement starts over with it:
+   *  frames drawn at the old size say nothing about the new one. */
+  function step(next: number) {
+    qualityIndex = next;
+    quality = QUALITY_STEPS[qualityIndex]!;
+    width = 0;
+    resetCost();
+    resize();
+  }
+
+  /** Stand down permanently and hand the frame back to the static gradient.
+   *  The press-and-hold goes with the field: there is nothing left for it to
+   *  accelerate, so the hero must not keep reacting to it. */
   function retire() {
+    if (disposed) return;
     disposed = true;
+    running = false;
     stop();
+    releaseInput();
     canvas.classList.remove('is-live');
     canvas.classList.add('is-lost');
     opts.onRetire?.();
@@ -454,6 +489,19 @@ export function createWarpField(opts: Options): WarpHandle | null {
   window.addEventListener('blur', onUp);
   if (!coarse && !still) window.addEventListener('pointermove', onPointerMove, { passive: true });
 
+  /** Detach press-and-hold and undo whatever a press in progress left behind. */
+  function releaseInput() {
+    held = false;
+    target = 0;
+    rawSpeed = 0;
+    surface.classList.remove('is-accelerating');
+    surface.removeEventListener('pointerdown', onDown);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    window.removeEventListener('blur', onUp);
+    window.removeEventListener('pointermove', onPointerMove);
+  }
+
   // ---- lifecycle -----------------------------------------------------------
   const onVisibility = () => {
     visible = !document.hidden;
@@ -502,10 +550,12 @@ export function createWarpField(opts: Options): WarpHandle | null {
   // rather than waiting for a scroll that may never come.
   applyScroll();
 
+  // A lost context is not recoverable here: the program, the buffer and every
+  // uniform went with it. Stand down the same way an unaffordable scene does,
+  // so the throttle withdraws rather than freezing over a static gradient.
   const onLost = (e: Event) => {
     e.preventDefault();
-    stop();
-    canvas.classList.add('is-lost');
+    retire();
   };
   canvas.addEventListener('webglcontextlost', onLost);
 
@@ -546,14 +596,11 @@ export function createWarpField(opts: Options): WarpHandle | null {
     },
     destroy() {
       disposed = true;
+      running = false;
       stop();
+      releaseInput();
       io.disconnect();
       ro.disconnect();
-      surface.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('blur', onUp);
-      window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onLost);

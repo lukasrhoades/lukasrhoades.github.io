@@ -10,6 +10,9 @@ const dest = findDestination('about')!;
 
 // Everything in the colophon is a statement about this repository and can be
 // checked against it. Numbers here are measured from the production build.
+// Definitions are authored markup, not user input: a printed modifier key is
+// marked `data-mod-key` so it reads Ctrl away from Apple, like every other one
+// on the site.
 const colophon = [
   {
     term: 'The scene',
@@ -29,7 +32,7 @@ const colophon = [
   },
   {
     term: 'Getting around',
-    def: 'The chart is a way to look, never the only way to move. Every destination has a plain address that renders on its own, a persistent text navigation sits on every page, and ⌘K opens a command palette. Nothing on this site is reachable only by travelling to it.',
+    def: 'The chart is a way to look, never the only way to move. Every destination has a plain address that renders on its own, a persistent text navigation sits on every page, and <span data-mod-key>⌘</span>K opens a command palette. Nothing on this site is reachable only by travelling to it.',
   },
   {
     term: 'When things are off',
@@ -82,7 +85,7 @@ const colophon = [
             colophon.map((c) => (
               <div class="terms__row">
                 <dt class="terms__term">{c.term}</dt>
-                <dd class="terms__def">{c.def}</dd>
+                <dd class="terms__def" set:html={c.def} />
               </div>
             ))
           }

@@ -78,9 +78,12 @@ manage: the whole scene is one fragment shader on a fullscreen triangle.
 | `prefers-reduced-motion` | One still frame, no loop, no twinkle, no drift. The throttle is not shown. |
 | Device cannot keep up | Resolution steps down; if the floor is still slow the scene retires to the gradient. |
 
-Shader linking never blocks the main thread — the program is polled through
+Shader linking never blocks the boot task — the program is polled through
 `KHR_parallel_shader_compile` rather than by reading `LINK_STATUS`, which is
 what made the difference between a Lighthouse performance score of 72 and 100.
+Where that extension is missing there is no flag to poll, so the one
+`LINK_STATUS` read is deferred past first paint and a further wait, leaving the
+driver to compile in the background before the thread ever asks.
 
 ## Measurements
 
