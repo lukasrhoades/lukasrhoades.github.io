@@ -1,9 +1,6 @@
-fix: revert to rate-based steering, polished to match the cursor spec
+fix: corner-hold glides smoothly over the pole — parallel-transport roll cancellation
 
-- Reverted the delta/edge-hybrid to the position->rate model, which is what naturally gives edge-hold: resting the cursor past a small dead zone keeps the view turning, proportionally to how far out it sits
-- Up always pans up, right always pans right, corners pan diagonally: rates rotate about the camera local screen axes at any orientation
-- Switching directions re-targets instantly — the rate is a pure function of the current cursor position, nothing carries over; the autonomous idle drift is gone (camera is bit-perfectly still at rest)
-- Roll cancellation (12/s) keeps the scene up aligned through long glides: measured 2.5deg after a 3s corner glide, imperceptible
-- Hover ring is sticky: engages at 34px, releases at 72px, so aiming works while the view glides — and the view is never frozen (verified)
-- Slerp pans (shortest path), warp camera freeze, hover-never-freezes, paused-ignores-cursor all kept
-- Verified: still at rest (dq 0.00002), instant right->left reversal, up pans up, corner pans diagonally, sticky ring, full jump loop
+- The roll reference no longer anchors to world up (which degenerates at vertical and forced a ~180deg scene flip when a corner-hold crossed the top); it is now the camera own previous up, parallel-transported onto the current view plane
+- Result: holding a corner is one continuous glide — up, over the pole, and down the back — zero reversals, zero roll accumulation, no flip, ever
+- Roll correction tracks the fast-moving reference without lag (25/s against a transported target that differs from the camera by only the frame roll)
+- Verified: 9s corner-hold crossing the pole — 0 reversals, max roll 0.0deg, smooth monotonic view trajectory; hover stickiness, jump loop, warp freeze all intact

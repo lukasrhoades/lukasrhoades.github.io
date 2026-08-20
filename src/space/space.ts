@@ -11,7 +11,7 @@ const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
 const STEER_DEAD = 0.12;    // cursor inside this (normalised) radius: view still
 const MAX_YAW_RATE = 0.55;  // rad/s of turn at the extreme right/left edge
 const MAX_PITCH_RATE = 0.38; // rad/s of tilt at the extreme top/bottom edge
-const ROLL_CORRECT = 12.0;  // 1/s — how fast the scene's up re-aligns to the world's
+const ROLL_CORRECT = 25.0;  // 1/s — how fast the scene's up re-aligns to its transported reference
 
 
 const LAYERS_FULL = [
@@ -407,10 +407,13 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let steerX = 0, steerY = 0; // normalised cursor position — sets the pan rates
   let lookFrozen = false; // during slerp pans only — hover never freezes
-  // Roll cancellation state: the smoothed reference "up" of the scene.
-  const worldUp = new THREE.Vector3(0, 1, 0);
+  // Roll cancellation state — parallel transport.
+  // The reference "up" is the camera's own previous up, projected onto the
+  // new view plane each frame. It is continuous across the poles (it never
+  // depends on world up), so gliding over the top never flips the scene and
+  // roll never accumulates: up stays up on screen at every orientation.
+  const upPrev = new THREE.Vector3(0, 1, 0);
   const refUp = new THREE.Vector3(0, 1, 0);
-  const lastRef = new THREE.Vector3(0, 1, 0);
   const rightV = new THREE.Vector3();
   const upV = new THREE.Vector3();
   const basisM = new THREE.Matrix4();
@@ -580,28 +583,22 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       }
     }
 
-    // Roll cancellation: the scene's up stays aligned with the world's up
-    // projected onto the view plane. Only the roll changes — the view
-    // direction is untouched — so the starfield never slowly spins and the
-    // pan directions never go sour, no matter how you've wandered. The
-    // camera is also frozen during a warp, so the jump point stays exactly
-    // where the ring was.
+    // Roll cancellation via parallel transport: transport the previous up
+    // onto the current view plane and align to it. Only roll changes — the
+    // view direction is untouched. No world anchoring, so no flip at the
+    // pole and no accumulating roll: holding a corner is one smooth glide.
     if (!still && !jumping) {
-      // Current-frame view direction straight from the quaternion — the
-      // matrixWorld would be a frame stale and make the correction fight
-      // the steering instead of only cancelling roll.
       const viewDir = vTmp.set(0, 0, -1).applyQuaternion(camera.quaternion).clone();
-      refUp.copy(worldUp).addScaledVector(viewDir, -viewDir.dot(worldUp));
-      if (refUp.lengthSq() > 1e-8) {
-        refUp.normalize();
-        lastRef.lerp(refUp, 1 - Math.exp(-dt * 2)).normalize();
-      }
-      rightV.copy(viewDir).cross(lastRef).normalize();
+      refUp.copy(upPrev).addScaledVector(viewDir, -upPrev.dot(viewDir));
+      if (refUp.lengthSq() < 1e-10) refUp.copy(upPrev);
+      refUp.normalize();
+      rightV.copy(viewDir).cross(refUp).normalize();
       upV.copy(rightV).cross(viewDir).normalize();
       basisM.makeBasis(rightV, upV, viewDir.clone().negate());
       qNoRoll.setFromRotationMatrix(basisM);
       camera.quaternion.slerp(qNoRoll, 1 - Math.exp(-dt * ROLL_CORRECT));
       camera.quaternion.normalize();
+      upPrev.copy(upV);
     }
 
     // Warp crossfade: the quad fades in as speed rises; the 3D field recedes.
@@ -758,7 +755,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       if (!still) {
         const v = camera.getWorldDirection(new THREE.Vector3());
         const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-        const p = new THREE.Vector3().copy(worldUp).addScaledVector(v, -v.dot(worldUp));
+        const p = new THREE.Vector3().copy(upPrev).addScaledVector(v, -upPrev.dot(v));
         if (p.lengthSq() > 1e-8) {
           p.normalize();
           rollDeg = (Math.acos(Math.min(1, Math.max(-1, camUp.dot(p)))) * 180) / Math.PI;
