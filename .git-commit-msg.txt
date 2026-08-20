@@ -1,7 +1,9 @@
-fix: hover never freezes the view; no ring on pages; warp pinned to target; page scenes dimmed under text
+fix: revert to rate-based steering, polished to match the cursor spec
 
-- Hovering a ringed system no longer locks the camera: the cursor always steers, and the click hit-tests at its own coordinates so ring and jump agree
-- The hover ring can no longer appear over content pages or overlays: pointer input is ignored while paused, and pausing clears any active hover
-- The camera is frozen for the whole warp, so the target stays exactly on the streak convergence point (verified 0px off-centre through cruise)
-- Content-page scenes recede: suns cut to ~half brightness and a soft dark well sits behind the text column so copy stays readable over the brightest sky
-- Verified: ring on hover + steering continues; no ring on page; warp pin d=0 at speed 0.99 and 0.58; well gradient present; jump loop intact
+- Reverted the delta/edge-hybrid to the position->rate model, which is what naturally gives edge-hold: resting the cursor past a small dead zone keeps the view turning, proportionally to how far out it sits
+- Up always pans up, right always pans right, corners pan diagonally: rates rotate about the camera local screen axes at any orientation
+- Switching directions re-targets instantly — the rate is a pure function of the current cursor position, nothing carries over; the autonomous idle drift is gone (camera is bit-perfectly still at rest)
+- Roll cancellation (12/s) keeps the scene up aligned through long glides: measured 2.5deg after a 3s corner glide, imperceptible
+- Hover ring is sticky: engages at 34px, releases at 72px, so aiming works while the view glides — and the view is never frozen (verified)
+- Slerp pans (shortest path), warp camera freeze, hover-never-freezes, paused-ignores-cursor all kept
+- Verified: still at rest (dq 0.00002), instant right->left reversal, up pans up, corner pans diagonally, sticky ring, full jump loop

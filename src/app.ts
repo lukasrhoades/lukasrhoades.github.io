@@ -87,6 +87,7 @@ export function boot(root: HTMLElement) {
     getState: () => ({ ...space.getState(), appJumping: jumping }),
     getScreenPositions: () => space.getScreenPositions(),
     getHovered: () => space.getHovered(),
+    getCameraQ: () => space.getCameraQ(),
     getCurrent: () => currentId,
   };
 

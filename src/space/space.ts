@@ -8,8 +8,11 @@ import { hashStr, mulberry32 } from '../core/rand';
 const DRIFT = 0.8;          // u/s — near stars stream past in ~75s
 const WRAP_SPAN = 240;      // z-span of the star volume
 const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
-const MAX_YAW_RATE = 0.62;  // rad/s at full cursor offset
-const MAX_PITCH_RATE = 0.42;
+const STEER_DEAD = 0.12;    // cursor inside this (normalised) radius: view still
+const MAX_YAW_RATE = 0.55;  // rad/s of turn at the extreme right/left edge
+const MAX_PITCH_RATE = 0.38; // rad/s of tilt at the extreme top/bottom edge
+const ROLL_CORRECT = 12.0;  // 1/s — how fast the scene's up re-aligns to the world's
+
 
 const LAYERS_FULL = [
   { cellH: 0.8, parallax: 0.62 }, { cellH: 0.58, parallax: 1.35 },
@@ -41,6 +44,7 @@ export interface SpaceApi {
   getState(): { warpSpeed: number; quadOpacity: number; systemsAlpha: number; jumping: boolean; disposed: boolean; qualityIndex: number; hasCanvas: boolean; paused: boolean };
   getScreenPositions(): Record<string, { x: number; y: number; z: number }>;
   getHovered(): string | null;
+  getCameraQ(): { x: number; y: number; z: number; w: number; vx: number; vy: number; vz: number; steerX: number; steerY: number };
   /** One-hop reachable systems: everything else renders as plain stars. */
   setReachable(ids: Iterable<string>): void;
   /** Freeze the world (star map / palette open). */
@@ -195,7 +199,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
   if (!gl) {
     document.body.classList.add('no-canvas');
-    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false, paused: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, setReachable() {}, setPaused() {}, dispose() {} };
+    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false, paused: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, setReachable() {}, setPaused() {}, getCameraQ() { return { x: 0, y: 0, z: 0, w: 1, vx: 0, vy: 0, vz: -1, steerX: 0, steerY: 0 }; }, dispose() {} };
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: false, powerPreference: 'high-performance' });
@@ -365,7 +369,18 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     cb.onHover(node);
   }
 
+  // Hover with hysteresis: the ring engages at ~34px and only lets go at
+  // ~72px, so it stays put while the view glides under a resting cursor —
+  // sticky aiming without ever freezing the camera.
   function hitTest(x: number, y: number): string | null {
+    // Keep the current hover while the pointer is within the wide radius.
+    if (hoveredId && reachable.has(hoveredId)) {
+      const e = sprites.get(hoveredId);
+      if (e && project(hoveredId, screenPos)) {
+        const d = Math.hypot(x - screenPos.x, y - screenPos.y);
+        if (d < 72) return hoveredId;
+      }
+    }
     let best: string | null = null;
     let bestD = Infinity;
     for (const id of sprites.keys()) {
@@ -390,21 +405,31 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const qTmp = new THREE.Quaternion();
   const vTmp = new THREE.Vector3();
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-  let steerX = 0, steerY = 0;
-  let steerActive = false;
-  let lookFrozen = false; // during pans only — hover never freezes
+  let steerX = 0, steerY = 0; // normalised cursor position — sets the pan rates
+  let lookFrozen = false; // during slerp pans only — hover never freezes
+  // Roll cancellation state: the smoothed reference "up" of the scene.
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const refUp = new THREE.Vector3(0, 1, 0);
+  const lastRef = new THREE.Vector3(0, 1, 0);
+  const rightV = new THREE.Vector3();
+  const upV = new THREE.Vector3();
+  const basisM = new THREE.Matrix4();
+  const qNoRoll = new THREE.Quaternion();
 
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
-    const hover = hitTest(e.clientX, e.clientY);
-    setHover(hover);
-    if (hover) { lookFrozen = true; return; }
-    lookFrozen = false;
-    steerActive = true;
+    if (paused || jumping) return; // pages, overlays, and warps ignore the cursor
     steerX = (e.clientX / window.innerWidth) * 2 - 1;
     steerY = -((e.clientY / window.innerHeight) * 2 - 1);
+    setHover(hitTest(e.clientX, e.clientY));
+    // Hovering never freezes the view; the click hit-tests at its own
+    // coordinates, so the ring and the jump always agree on press.
   };
-  const onLeave = () => { steerActive = false; setHover(null); };
+  const onLeave = () => {
+    setHover(null);
+    steerX = 0;
+    steerY = 0; // leaving the window stops the pan
+  };
 
   const onClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement | null;
@@ -530,26 +555,54 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     }
     if (wrapped) posAttr.needsUpdate = true;
 
-    // Steering: rotate about the camera's own local axes. Stateless — the
-    // same cursor offset produces the same screen-relative motion at any
-    // facing, across any number of full turns.
-    // The camera is frozen during a warp: the target stays exactly on the
-    // convergence point, so the jump goes precisely where the ring was.
-    const rate = lookFrozen || still || jumping ? 0 : 1;
-    const idleDrift = steerActive || jumping ? 0 : 1;
-    let yawRate = steerActive ? -steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03 * idleDrift;
-    let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02 * idleDrift;
-    if (!steerActive) {
-      yawRate *= 0.5;
-      pitchRate *= 0.5;
+    // Rate-based steering: the cursor position sets the pan rate in
+    // screen space — rotate about the camera's own local axes, so cursor
+    // up always pans up, cursor right always pans right, and corners pan
+    // diagonally, at any orientation. A dead zone at the centre keeps a
+    // resting cursor perfectly still; outside it the rate is proportional
+    // to how far out the cursor sits, which is what makes holding the edge
+    // keep turning. Switching directions re-targets instantly: the rate is
+    // a pure function of the current position, nothing carries over.
+    if (!lookFrozen && !paused && !jumping && !still) {
+      const ax = Math.abs(steerX) - STEER_DEAD;
+      const ay = Math.abs(steerY) - STEER_DEAD;
+      const yawRate = ax > 0 ? -Math.sign(steerX) * (ax / (1 - STEER_DEAD)) * MAX_YAW_RATE : 0;
+      const pitchRate = ay > 0 ? Math.sign(steerY) * (ay / (1 - STEER_DEAD)) * MAX_PITCH_RATE : 0;
+      if (yawRate !== 0) {
+        vTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        qTmp.setFromAxisAngle(vTmp, yawRate * dt);
+        camera.quaternion.multiply(qTmp);
+      }
+      if (pitchRate !== 0) {
+        vTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        qTmp.setFromAxisAngle(vTmp, pitchRate * dt);
+        camera.quaternion.multiply(qTmp);
+      }
     }
-    vTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    qTmp.setFromAxisAngle(vTmp, yawRate * rate * dt);
-    camera.quaternion.multiply(qTmp);
-    vTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    qTmp.setFromAxisAngle(vTmp, pitchRate * rate * dt);
-    camera.quaternion.multiply(qTmp);
-    camera.quaternion.normalize();
+
+    // Roll cancellation: the scene's up stays aligned with the world's up
+    // projected onto the view plane. Only the roll changes — the view
+    // direction is untouched — so the starfield never slowly spins and the
+    // pan directions never go sour, no matter how you've wandered. The
+    // camera is also frozen during a warp, so the jump point stays exactly
+    // where the ring was.
+    if (!still && !jumping) {
+      // Current-frame view direction straight from the quaternion — the
+      // matrixWorld would be a frame stale and make the correction fight
+      // the steering instead of only cancelling roll.
+      const viewDir = vTmp.set(0, 0, -1).applyQuaternion(camera.quaternion).clone();
+      refUp.copy(worldUp).addScaledVector(viewDir, -viewDir.dot(worldUp));
+      if (refUp.lengthSq() > 1e-8) {
+        refUp.normalize();
+        lastRef.lerp(refUp, 1 - Math.exp(-dt * 2)).normalize();
+      }
+      rightV.copy(viewDir).cross(lastRef).normalize();
+      upV.copy(rightV).cross(viewDir).normalize();
+      basisM.makeBasis(rightV, upV, viewDir.clone().negate());
+      qNoRoll.setFromRotationMatrix(basisM);
+      camera.quaternion.slerp(qNoRoll, 1 - Math.exp(-dt * ROLL_CORRECT));
+      camera.quaternion.normalize();
+    }
 
     // Warp crossfade: the quad fades in as speed rises; the 3D field recedes.
     const warpMix = Math.min(1, Math.max(0, (warpSpeed - 0.02) / 0.1));
@@ -701,9 +754,20 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       if (v) setHover(null); // the ring must not ride above the warp
     },
     getState() {
+      let rollDeg = 0;
+      if (!still) {
+        const v = camera.getWorldDirection(new THREE.Vector3());
+        const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+        const p = new THREE.Vector3().copy(worldUp).addScaledVector(v, -v.dot(worldUp));
+        if (p.lengthSq() > 1e-8) {
+          p.normalize();
+          rollDeg = (Math.acos(Math.min(1, Math.max(-1, camUp.dot(p)))) * 180) / Math.PI;
+        }
+      }
       return {
         warpSpeed, quadOpacity, systemsAlpha, jumping, disposed,
         qualityIndex, hasCanvas: !!document.querySelector('canvas#space-canvas'), paused,
+        rollDeg,
       };
     },
     getScreenPositions() {
@@ -721,15 +785,17 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     getHovered() {
       return hoveredId;
     },
+    getCameraQ() {
+      const q = camera.quaternion;
+      const v = camera.getWorldDirection(new THREE.Vector3());
+      return { x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, steerX, steerY };
+    },
     setReachable(ids: Iterable<string>) {
       reachable = new Set(ids);
     },
     setPaused(p: boolean) {
       paused = p;
-      if (p) {
-        steerActive = false;
-        setHover(null); // no ring over pages or overlays
-      }
+      if (p) setHover(null); // no ring over pages or overlays
       sync();
     },
     dispose() {
