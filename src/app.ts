@@ -34,7 +34,7 @@ export function boot(root: HTMLElement) {
   const hud = createHud(ui, () => openMap(), () => leaveToSpace());
   const palette = createPalette(
     ui,
-    (n) => travelTo(n),
+    (n) => quickTravel(n),
     {
       onOpen: () => {
         map.close();
@@ -163,6 +163,31 @@ export function boot(root: HTMLElement) {
     document.title = 'Lukas Rhoades';
   }
 
+  // ---- teleport (Cmd-K): instant, no hyperspace ----------------------------
+  function quickTravel(node: SystemNode) {
+    sequence++; // invalidate any in-flight warp timeline
+    killTweens();
+    jumping = false;
+    space.jumping = false;
+    space.setWarp(0, 1);
+    space.setSystemsAlpha(1, 1);
+    if (pageEl) {
+      pageEl.remove();
+      pageEl = null;
+      pageNode = null;
+    }
+    pageOpen = false;
+    space.setPaused(overlayCount > 0);
+    if (node.type === 'hub') {
+      currentId = 'hub';
+      refreshReachable();
+      map.setCurrent('hub');
+      navigate('/');
+    } else {
+      navigate(node.slug); // showPage tracks current
+    }
+  }
+
   // ---- travel: space -> hyperspace -> page ---------------------------------
   function travelTo(node: SystemNode) {
     (window as unknown as Record<string, unknown>).__lastTravel = node.id;
@@ -220,9 +245,12 @@ export function boot(root: HTMLElement) {
       space.jumping = false;
       jumping = false;
       if (node.type === 'hub') {
-        overlayOpen();
-        map.open();
-        map.setCurrent(node.id);
+        // The hub is a star like any other: arriving there is landing back in
+        // space, looking at the hub. The star map is a button away.
+        currentId = 'hub';
+        refreshReachable();
+        map.setCurrent('hub');
+        navigate('/');
       } else navigate(node.slug);
     }
   }

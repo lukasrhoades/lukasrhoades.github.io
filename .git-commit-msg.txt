@@ -1,5 +1,6 @@
-fix: hyperspace belongs to travelling onward only — returning to space no longer warps
+fix: Cmd-K is a teleport, hub arrival lands in space — plus palette search re-render bug
 
-- Return to space is now a quiet fade: page lifts (260ms), systems fade back in (520ms), the view slerp-pans toward the system you came from; no streaks, no speed ramp
-- Warp only fires when jumping to the next star system (space -> system, map -> system, page -> page)
-- Verified: cruise frame still dense continuous streaks (2557 runs >40px); return keeps warpSpeed at 0 throughout; full jump loop passes
+- Cmd-K quick search now navigates instantly with no hyperspace (teleport): cancels any in-flight warp, swaps straight to the page, tracks current node
+- Jumping to the Hub no longer auto-opens the star map: you arrive in space looking at the hub, and the map is available via the HUD button whenever you want it
+- Fixed a real bug: the palette never listened to input events, so typing never filtered results and Enter always picked the stale first entry
+- Verified: teleport /vin speed 0 with page shown; teleport /writing; warp to hub -> path /, map closed, current hub; map via button still pauses; map click still warps to /vin

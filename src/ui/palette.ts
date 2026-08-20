@@ -109,6 +109,7 @@ export function createPalette(container: HTMLElement, onJump: (n: SystemNode) =>
   overlay.addEventListener('mousedown', (e) => {
     if (e.target === overlay) close();
   });
+  input.addEventListener('input', () => render(input.value));
   window.addEventListener('keydown', onKey);
 
   return {
@@ -116,6 +117,7 @@ export function createPalette(container: HTMLElement, onJump: (n: SystemNode) =>
     close,
     destroy() {
       window.removeEventListener('keydown', onKey);
+      input.removeEventListener('input', () => render(input.value));
       overlay.remove();
     },
   };
