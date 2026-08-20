@@ -4,7 +4,7 @@ export function showIntro(container: HTMLElement): void {
   box.innerHTML = `
     <p class="intro__title label">DEEP SPACE</p>
     <p class="intro__body">You are drifting forward. Move your cursor to look around — ringed systems are one hop away on the knowledge graph; hover one and click to jump.</p>
-    <p class="intro__hint label"><kbd>⌘K</kbd> opens the star map · <kbd>esc</kbd> closes it</p>
+    <p class="intro__hint label"><kbd>⌘K</kbd> quick jump · star map — the full galaxy · <kbd>esc</kbd> closes</p>
   `;
   container.appendChild(box);
 

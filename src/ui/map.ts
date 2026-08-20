@@ -24,7 +24,7 @@ export function createMap(container: HTMLElement, onJump: (n: SystemNode) => voi
   root.innerHTML =
     '<div class="map__toolbar">' +
     '<div class="map__field">' +
-    '<span class="label map__hint">&#8984;</span>' +
+    '<span class="label map__hint">&#8995;</span>' +
     '<input class="map__search" type="text" placeholder="Search the galaxy — name, topic, tool…" autocomplete="off" spellcheck="false" />' +
     '</div>' +
     '<button class="map__close label">esc — close</button>' +

@@ -1,10 +1,6 @@
-feat: graph-gated travel, 2D star map, realistic starfield, free full-sphere look
+fix: stateless quaternion free-look — no poles, no inversion, shortest-path pans
 
-- Jump gating: only systems one graph hop from the current node are hoverable/jumpable; others render as plain stars (start at the hub)
-- New 2D star map (hub screen): canvas map from the same deterministic graph layout as 3D space, pan/zoom/pinch, search with match count, edges as routes, you-are-here ring, click to jump; Esc closes
-- Space scene pauses whenever a page or overlay is open: no yaw drift behind content, systems hidden while reading
-- Pitch clamp removed: full-sphere look in every direction, no top/bottom stop
-- Realistic starfield: faint tilted galactic band (16%, gaussian, dim) instead of a dense belt; sparser clusters; gentler twinkle
-- Systems spread wider via graph-derived positions (up to ~35deg in 3D)
-- Intro text explains the one-hop rule
-- Verified: hub->sections only; writing->essays only; page pause+hide; return unpause; map search/click/Esc; pitch free
+- Replaced Euler yaw/pitch state with a quaternion: steering rotates about the camera local axes every frame, so cursor behaviour is identical at any facing and across any number of full turns; the ceiling/floor concept is gone entirely
+- Pans (jump alignment, return-to-space) now use quaternion slerp: always the shortest rotation, verified converging 545->125->0 px from a far orientation
+- Star map and Cmd-K are no longer advertised as the same thing: HUD button is just "Star map"; Cmd-K opens the quick search; intro text distinguishes them
+- Verified: yaw consistent after 3+ turns, pitch monotonic over two poles, slerp pan lands on centre, Cmd-K opens palette not map

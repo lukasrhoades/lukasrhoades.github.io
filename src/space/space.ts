@@ -8,7 +8,6 @@ import { hashStr, mulberry32 } from '../core/rand';
 const DRIFT = 0.8;          // u/s — near stars stream past in ~75s
 const WRAP_SPAN = 240;      // z-span of the star volume
 const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
-const TAU_CAM = 0.18;       // steering damping
 const MAX_YAW_RATE = 0.62;  // rad/s at full cursor offset
 const MAX_PITCH_RATE = 0.42;
 
@@ -382,10 +381,17 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     return best;
   }
 
-  // ---- steering: rate-based free look (full 3D) ---------------------------
+  // ---- steering: stateless quaternion free look ---------------------------
+  // No yaw/pitch state, no bounds, no poles. The cursor steers the camera by
+  // rotating it about its OWN local axes every frame, so the behaviour is
+  // identical at any facing — there is no ceiling to cross and nothing to
+  // invert. Pans are quaternion slerps: always the shortest rotation.
+  const FWD = new THREE.Vector3(0, 0, -1);
+  const qTmp = new THREE.Quaternion();
+  const vTmp = new THREE.Vector3();
+  const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let steerX = 0, steerY = 0;
   let steerActive = false;
-  let yaw = 0, pitch = 0;
   let lookFrozen = false; // during pan / hover
 
   const onPointerMove = (e: PointerEvent) => {
@@ -423,22 +429,24 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     const e = sprites.get(id);
     if (!e || panning) { onDone?.(); return; }
     const dir = e.sprite.position.clone().normalize();
-    const targetYaw = Math.atan2(-dir.x, -dir.z);
-    const targetPitch = Math.asin(Math.min(1, Math.max(-1, dir.y)));
-    // shortest yaw path
-    let dy = targetYaw - yaw;
-    while (dy > Math.PI) dy -= 2 * Math.PI;
-    while (dy < -Math.PI) dy += 2 * Math.PI;
-    const y0 = yaw, p0 = pitch;
+    // Slerp is the shortest rotation between any two orientations — no matter
+    // how far the view has wandered, the pan never loops the long way.
+    const targetQ = new THREE.Quaternion().setFromUnitVectors(FWD, dir);
+    if (targetQ.w < 0) {
+      // Keep the slerp on the short arc (w >= 0 means angle <= 180deg).
+      targetQ.x = -targetQ.x;
+      targetQ.y = -targetQ.y;
+      targetQ.z = -targetQ.z;
+      targetQ.w = -targetQ.w;
+    }
+    const startQ = camera.quaternion.clone();
     panning = true;
     lookFrozen = true;
     const t0 = performance.now();
     const step = () => {
       if (disposed) return;
       const p = Math.min(1, (performance.now() - t0) / durMs);
-      const e2 = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      yaw = y0 + dy * e2;
-      pitch = p0 + (targetPitch - p0) * e2;
+      camera.quaternion.copy(startQ).slerp(targetQ, easeInOut(p));
       if (p < 1) {
         raf2 = requestAnimationFrame(step);
       } else {
@@ -522,8 +530,9 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     }
     if (wrapped) posAttr.needsUpdate = true;
 
-    // Steering: rate control; hover/pan freezes it.
-    void TAU_CAM;
+    // Steering: rotate about the camera's own local axes. Stateless — the
+    // same cursor offset produces the same screen-relative motion at any
+    // facing, across any number of full turns.
     const rate = lookFrozen || still ? 0 : 1;
     let yawRate = steerActive ? -steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03;
     let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02;
@@ -531,10 +540,13 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       yawRate *= 0.5;
       pitchRate *= 0.5;
     }
-    yaw += yawRate * rate * dt;
-    pitch += pitchRate * rate * dt;
-    camera.rotation.y = yaw;
-    camera.rotation.x = pitch;
+    vTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    qTmp.setFromAxisAngle(vTmp, yawRate * rate * dt);
+    camera.quaternion.multiply(qTmp);
+    vTmp.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    qTmp.setFromAxisAngle(vTmp, pitchRate * rate * dt);
+    camera.quaternion.multiply(qTmp);
+    camera.quaternion.normalize();
 
     // Warp crossfade: the quad fades in as speed rises; the 3D field recedes.
     const warpMix = Math.min(1, Math.max(0, (warpSpeed - 0.02) / 0.1));

@@ -12,7 +12,7 @@ export function createHud(container: HTMLElement, onMap: () => void, onReturn: (
   hud.innerHTML = `
     <div class="hud__readout label"><span data-region>DEEP SPACE</span> · <span data-speed>0.00 c</span></div>
     <div class="hud__right">
-      <button class="hud-btn label" data-action="map">Star map <kbd>⌘K</kbd></button>
+      <button class="hud-btn label" data-action="map">Star map</button>
       <button class="hud-btn hud-btn--return label" data-action="return" hidden>Return to space ↑</button>
     </div>
   `;
