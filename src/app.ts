@@ -11,7 +11,6 @@ import { showIntro } from './ui/intro';
 const BOOST_MS = 650; // coast -> lightspeed
 const CRUISE_MS = 1150; // at speed
 const ARRIVE_MS = 750; // decel + fade into the page
-const RETURN_MS = 1300; // full whoosh back to space
 
 export function boot(root: HTMLElement) {
   const canvas = root.querySelector<HTMLCanvasElement>('canvas#space-canvas')!;
@@ -228,7 +227,9 @@ export function boot(root: HTMLElement) {
     }
   }
 
-  // ---- leave: page -> short warp -> space near the system ------------------
+  // ---- leave: page -> space near the system --------------------------------
+  // Deliberately NO hyperspace: leaving a planet is a quiet fade back to the
+  // void, not a jump. Warp belongs to travelling to the NEXT system.
   function leaveToSpace() {
     if (jumping || !pageNode) return;
     if (still) {
@@ -236,45 +237,28 @@ export function boot(root: HTMLElement) {
       return;
     }
     const origin = pageNode;
+    jumping = true;
+    const seq = ++sequence;
+
     pageOpen = false;
     space.setPaused(false);
-    // Pan toward the origin system while the warp whoosh covers the motion.
+    // Orient toward the system we came from (slerp pan, no streaks).
     space.focusOn(origin.id);
-    jumping = true;
-    space.jumping = true;
-    const seq = ++sequence;
-    const t0 = performance.now();
-
     if (pageEl) {
       const el = pageEl;
       fadeOutPage(el, 260);
       pageEl = null;
       pageNode = null;
     }
+    // The systems fade back in as the page lifts.
+    tweens.push(tween(0, 1, 520, easeOutCubic, (v) => space.setSystemsAlpha(v)));
 
-    const tick = () => {
+    window.setTimeout(() => {
       if (seq !== sequence) return;
-      const p = Math.min(1, (performance.now() - t0) / RETURN_MS);
-      // 0..0.35 fade page out + warp in; 0.35..0.65 ramp to speed; 0.65..1 decel.
-      const warpIn = easeOutCubic(Math.min(1, p / 0.35));
-      const boost = easeInOutCubic(Math.min(1, Math.max(0, (p - 0.35) / 0.3)));
-      const decel = 1 - easeInOutCubic(Math.min(1, Math.max(0, (p - 0.65) / 0.35)));
-      const speed = boost * decel;
-      space.setWarp(speed, warpIn);
-      space.setSystemsAlpha(Math.min(1, (p - 0.55) / 0.35), 0.92 + 0.08 * Math.min(1, (p - 0.55) / 0.35));
-      if (p < 1) {
-        requestAnimationFrame(tick);
-      } else {
-        space.setWarp(0, 1);
-        space.setSystemsAlpha(1, 1);
-        space.jumping = false;
-        jumping = false;
-        navigate('/');
-        space.focusOn(origin.id);
-        hud.toast('Returned to space near ' + origin.name);
-      }
-    };
-    tick();
+      jumping = false;
+      navigate('/');
+      hud.toast('Returned to space near ' + origin.name);
+    }, 640);
   }
 
   // ---- routing -------------------------------------------------------------

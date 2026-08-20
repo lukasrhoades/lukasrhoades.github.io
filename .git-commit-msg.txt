@@ -1,6 +1,5 @@
-fix: stateless quaternion free-look — no poles, no inversion, shortest-path pans
+fix: hyperspace belongs to travelling onward only — returning to space no longer warps
 
-- Replaced Euler yaw/pitch state with a quaternion: steering rotates about the camera local axes every frame, so cursor behaviour is identical at any facing and across any number of full turns; the ceiling/floor concept is gone entirely
-- Pans (jump alignment, return-to-space) now use quaternion slerp: always the shortest rotation, verified converging 545->125->0 px from a far orientation
-- Star map and Cmd-K are no longer advertised as the same thing: HUD button is just "Star map"; Cmd-K opens the quick search; intro text distinguishes them
-- Verified: yaw consistent after 3+ turns, pitch monotonic over two poles, slerp pan lands on centre, Cmd-K opens palette not map
+- Return to space is now a quiet fade: page lifts (260ms), systems fade back in (520ms), the view slerp-pans toward the system you came from; no streaks, no speed ramp
+- Warp only fires when jumping to the next star system (space -> system, map -> system, page -> page)
+- Verified: cruise frame still dense continuous streaks (2557 runs >40px); return keeps warpSpeed at 0 throughout; full jump loop passes
