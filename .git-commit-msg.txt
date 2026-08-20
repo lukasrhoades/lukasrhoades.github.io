@@ -1,6 +1,7 @@
-fix: Cmd-K is a teleport, hub arrival lands in space — plus palette search re-render bug
+fix: hover never freezes the view; no ring on pages; warp pinned to target; page scenes dimmed under text
 
-- Cmd-K quick search now navigates instantly with no hyperspace (teleport): cancels any in-flight warp, swaps straight to the page, tracks current node
-- Jumping to the Hub no longer auto-opens the star map: you arrive in space looking at the hub, and the map is available via the HUD button whenever you want it
-- Fixed a real bug: the palette never listened to input events, so typing never filtered results and Enter always picked the stale first entry
-- Verified: teleport /vin speed 0 with page shown; teleport /writing; warp to hub -> path /, map closed, current hub; map via button still pauses; map click still warps to /vin
+- Hovering a ringed system no longer locks the camera: the cursor always steers, and the click hit-tests at its own coordinates so ring and jump agree
+- The hover ring can no longer appear over content pages or overlays: pointer input is ignored while paused, and pausing clears any active hover
+- The camera is frozen for the whole warp, so the target stays exactly on the streak convergence point (verified 0px off-centre through cruise)
+- Content-page scenes recede: suns cut to ~half brightness and a soft dark well sits behind the text column so copy stays readable over the brightest sky
+- Verified: ring on hover + steering continues; no ring on page; warp pin d=0 at speed 0.99 and 0.58; well gradient present; jump loop intact

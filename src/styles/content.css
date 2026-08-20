@@ -37,13 +37,15 @@
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%;
+  /* Kept well under the text contrast budget: the sky is scenery, the
+     words are the subject. */
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--sun-c) 85%, white 8%) 0%,
-    color-mix(in srgb, var(--sun-c) 32%, transparent) 34%,
-    transparent 68%
+    color-mix(in srgb, var(--sun-c) 48%, transparent) 0%,
+    color-mix(in srgb, var(--sun-c) 16%, transparent) 40%,
+    transparent 72%
   );
-  filter: blur(0.2px);
+  opacity: 0.85;
 }
 
 .ridges {
@@ -83,6 +85,31 @@
   max-width: 46rem;
   margin: 0 auto;
   padding: 20vh var(--s-gutter) 12vh;
+}
+
+/* A soft dark well behind the text column keeps foreground copy legible
+   even where a sun or the brightest sky sits directly behind it. */
+.page__article::before {
+  content: '';
+  position: fixed;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: min(54rem, 100vw);
+  transform: translateX(-50%);
+  background: radial-gradient(
+    58% 46% at 50% 38%,
+    rgba(3, 4, 8, 0.5) 0%,
+    rgba(3, 4, 8, 0.28) 46%,
+    transparent 78%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.page__article > * {
+  position: relative;
+  z-index: 1;
 }
 
 .page__eyebrow {

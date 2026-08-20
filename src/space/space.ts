@@ -392,7 +392,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let steerX = 0, steerY = 0;
   let steerActive = false;
-  let lookFrozen = false; // during pan / hover
+  let lookFrozen = false; // during pans only — hover never freezes
 
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
@@ -533,9 +533,12 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     // Steering: rotate about the camera's own local axes. Stateless — the
     // same cursor offset produces the same screen-relative motion at any
     // facing, across any number of full turns.
-    const rate = lookFrozen || still ? 0 : 1;
-    let yawRate = steerActive ? -steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03;
-    let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02;
+    // The camera is frozen during a warp: the target stays exactly on the
+    // convergence point, so the jump goes precisely where the ring was.
+    const rate = lookFrozen || still || jumping ? 0 : 1;
+    const idleDrift = steerActive || jumping ? 0 : 1;
+    let yawRate = steerActive ? -steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03 * idleDrift;
+    let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02 * idleDrift;
     if (!steerActive) {
       yawRate *= 0.5;
       pitchRate *= 0.5;
@@ -723,7 +726,10 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     },
     setPaused(p: boolean) {
       paused = p;
-      if (p) steerActive = false;
+      if (p) {
+        steerActive = false;
+        setHover(null); // no ring over pages or overlays
+      }
       sync();
     },
     dispose() {
