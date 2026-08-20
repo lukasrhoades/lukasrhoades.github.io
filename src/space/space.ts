@@ -1,0 +1,701 @@
+import * as THREE from 'three';
+import { WARP_FRAG } from '../shaders/warp';
+import { SYSTEMS, type SystemNode } from '../core/data';
+import { THEMES } from '../core/theme';
+import { hashStr, mulberry32 } from '../core/rand';
+
+// ---- motion constants ----------------------------------------------------
+const DRIFT = 1.2;          // u/s — near stars stream past in ~50s
+const WRAP_SPAN = 240;      // z-span of the star volume
+const TAU_CAM = 0.18;       // steering damping
+const MAX_YAW_RATE = 0.62;  // rad/s at full cursor offset
+const MAX_PITCH_RATE = 0.42;
+const PITCH_LIMIT = 1.22;   // ~70deg, no roll
+
+const LAYERS_FULL = [
+  { cellH: 0.8, parallax: 0.62 }, { cellH: 0.58, parallax: 1.35 },
+  { cellH: 0.44, parallax: 1.0 }, { cellH: 0.33, parallax: 0.75 },
+  { cellH: 0.26, parallax: 0.48 },
+];
+const LAYERS_LOW = [
+  { cellH: 0.8, parallax: 0.62 }, { cellH: 0.5, parallax: 1.35 },
+  { cellH: 0.3, parallax: 0.8 },
+];
+const WRAP_CELLS = 2048;
+
+export interface SpaceCallbacks {
+  onJump: (node: SystemNode) => void;
+  onHover: (node: SystemNode | null) => void;
+  onSpeed?: (speed: number) => void;
+}
+
+export interface SpaceApi {
+  /** Drive the warp: 0 = coast, 1 = lightspeed. quadOpacity fades the quad. */
+  setWarp(speed: number, quadOpacity: number): void;
+  /** Fade the star-system layer. */
+  setSystemsAlpha(a: number, grow?: number): void;
+  /** Steady pan so the system sits at screen centre, then onDone. */
+  panToSystem(id: string, durMs: number, onDone?: () => void): void;
+  focusOn(id: string): void;
+  get jumping(): boolean;
+  set jumping(v: boolean);
+  getState(): { warpSpeed: number; quadOpacity: number; systemsAlpha: number; jumping: boolean; disposed: boolean; qualityIndex: number; hasCanvas: boolean };
+  getScreenPositions(): Record<string, { x: number; y: number; z: number }>;
+  getHovered(): string | null;
+  dispose(): void;
+}
+
+// ---- deterministic 3D starfield generation ------------------------------
+interface StarField {
+  pos: Float32Array;
+  size: Float32Array;
+  color: Float32Array;
+  phase: Float32Array;
+  count: number;
+}
+
+function generateStarfield(seed: number, lowPower: boolean): StarField {
+  const rnd = mulberry32(seed);
+  const pos: number[] = [];
+  const size: number[] = [];
+  const color: number[] = [];
+  const phase: number[] = [];
+
+  // Temperature ramp: cold blue-white, bone, warm amber.
+  const temp = (t: number): [number, number, number] => {
+    if (t < 0.5) {
+      const k = t * 2;
+      return [0.6 + 0.36 * k, 0.75 + 0.195 * k, 1.0 - 0.095 * k];
+    }
+    const k = (t - 0.5) * 2;
+    return [0.96 - 0.0 * k, 0.945 - 0.245 * k, 0.905 - 0.505 * k];
+  };
+
+  // Uniform-ish sphere shell, biased inward for depth density.
+  const N_BG = lowPower ? 4600 : 11000;
+  for (let i = 0; i < N_BG; i++) {
+    const u = rnd(), v = rnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = 36 + 200 * rnd() * rnd();
+    let x = r * Math.sin(phi) * Math.cos(theta);
+    let y = r * Math.cos(phi);
+    let z = r * Math.sin(phi) * Math.sin(theta);
+    // Galactic band: a third of the field hugs a dusty plane.
+    if (rnd() < 0.34) {
+      y = (rnd() - 0.5) * 5 + Math.sin(theta * 6 + r) * 2.2;
+    }
+    pos.push(x, y, z);
+    const t = 0.08 + 0.84 * rnd();
+    const c = temp(t);
+    const b = 0.5 + 0.5 * rnd();
+    color.push(c[0] * b, c[1] * b, c[2] * b);
+    size.push(1.2 + 3.4 * rnd() * rnd());
+    phase.push(rnd());
+  }
+
+  // Star clusters: formations you can fly past.
+  const N_CL = lowPower ? 5 : 9;
+  for (let c = 0; c < N_CL; c++) {
+    const u = rnd(), v = rnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const rc = 70 + 90 * rnd();
+    const cx = rc * Math.sin(phi) * Math.cos(theta);
+    const cy = rc * Math.cos(phi);
+    const cz = rc * Math.sin(phi) * Math.sin(theta);
+    const members = Math.floor(40 + rnd() * 80);
+    const warm = rnd() < 0.4;
+    for (let m = 0; m < members; m++) {
+      const g = rnd() + rnd() + rnd() - 1.5; // gaussian-ish blob
+      const spread = 5 + 11 * rnd();
+      pos.push(cx + g * spread, cy + g * spread * 0.8, cz + g * spread);
+      const t = warm ? 0.35 + 0.5 * rnd() : 0.5 + 0.45 * rnd();
+      const c = temp(t);
+      const b = 0.65 + 0.35 * rnd();
+      color.push(c[0] * b, c[1] * b, c[2] * b);
+      size.push(1.8 + 3.2 * rnd() * rnd());
+      phase.push(rnd());
+    }
+    // One bright member per cluster.
+    pos.push(cx, cy, cz);
+    const c = temp(warm ? 0.3 : 0.55);
+    color.push(c[0], c[1], c[2]);
+    size.push(5.2 + 3.2 * rnd());
+    phase.push(rnd());
+  }
+
+  return {
+    pos: new Float32Array(pos),
+    size: new Float32Array(size),
+    color: new Float32Array(color),
+    phase: new Float32Array(phase),
+    count: pos.length / 3,
+  };
+}
+
+const POINT_VERT = `uniform float uTime;
+uniform float uPixelRatio;
+uniform float uOpacity;
+attribute float aSize;
+attribute vec3 aColor;
+attribute float aPhase;
+varying vec3 vColor;
+varying float vPhase;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float dist = max(1.0, -mv.z);
+  gl_PointSize = clamp(aSize * (120.0 / dist) * uPixelRatio, 0.6, 24.0);
+  vColor = aColor;
+  vPhase = aPhase;
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const POINT_FRAG = `precision mediump float;
+uniform float uTime;
+uniform float uOpacity;
+uniform float uTwinkle;
+varying vec3 vColor;
+varying float vPhase;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.02, d);
+  a = a * a * (1.35 - 0.35 * d);
+  float tw = 1.0 + uTwinkle * 0.22 * sin(uTime * 1.6 + vPhase * 6.28318);
+  gl_FragColor = vec4(vColor * (a * uOpacity * tw), 1.0);
+}`;
+
+export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): SpaceApi {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const lowPower = coarse || Math.min(window.innerWidth, window.innerHeight) < 620;
+
+  let disposed = false;
+  let raf = 0;
+
+  const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+  if (!gl) {
+    document.body.classList.add('no-canvas');
+    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, dispose() {} };
+  }
+
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: false, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+  function retire() {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(raf);
+    renderer.dispose();
+    canvas.remove();
+    document.body.classList.add('no-canvas');
+  }
+
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+  camera.rotation.order = 'YXZ';
+  const scene = new THREE.Scene();
+
+  // ---- warp quad (hyperspace only) ---------------------------------------
+  const LAYERS = lowPower ? LAYERS_LOW : LAYERS_FULL;
+  const periods = LAYERS.map((l) => WRAP_CELLS * l.cellH);
+  const travelVec = new Float32Array(5);
+  const warpUniforms = {
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uTime: { value: 0 },
+    uSpeed: { value: 0 },
+    uTravel: { value: travelVec },
+    uCenter: { value: new THREE.Vector2(0, 0) },
+    uOpacity: { value: 1 },
+    uStill: { value: still ? 1 : 0 },
+  };
+  const warpMat = new THREE.ShaderMaterial({
+    vertexShader: `void main(){ gl_Position = vec4(position.xy, 0.999, 1.0); }`,
+    fragmentShader: (lowPower ? '#define LOW_POWER 1\n' : '') + WARP_FRAG,
+    uniforms: warpUniforms,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+  });
+  const warpQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), warpMat);
+  warpQuad.renderOrder = -10;
+  warpQuad.frustumCulled = false;
+  scene.add(warpQuad);
+
+  // ---- 3D starfield -------------------------------------------------------
+  const sf = generateStarfield(hashStr('lukasrhoades-galaxy-v1'), lowPower);
+  const sfGeo = new THREE.BufferGeometry();
+  sfGeo.setAttribute('position', new THREE.BufferAttribute(sf.pos, 3));
+  sfGeo.setAttribute('aSize', new THREE.BufferAttribute(sf.size, 1));
+  sfGeo.setAttribute('aColor', new THREE.BufferAttribute(sf.color, 3));
+  sfGeo.setAttribute('aPhase', new THREE.BufferAttribute(sf.phase, 1));
+  const sfUniforms = {
+    uTime: { value: 0 },
+    uPixelRatio: { value: 1 },
+    uOpacity: { value: 1 },
+    uTwinkle: { value: 1 },
+  };
+  const sfMat = new THREE.ShaderMaterial({
+    vertexShader: POINT_VERT,
+    fragmentShader: POINT_FRAG,
+    uniforms: sfUniforms,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sfPoints = new THREE.Points(sfGeo, sfMat);
+  sfPoints.renderOrder = -5;
+  sfPoints.frustumCulled = false;
+  scene.add(sfPoints);
+
+  // ---- nebulas: soft coloured dust to give the void texture ---------------
+  const nebRnd = mulberry32(hashStr('nebula-seed'));
+  const nebulaTex = makeNebulaTexture();
+  const NEBULAS = lowPower ? 3 : 6;
+  const nebCols = ['#3d5a8a', '#8a5a3d', '#5a3d8a', '#3d7a6a', '#7a6a3d', '#8a3d4a'];
+  for (let i = 0; i < NEBULAS; i++) {
+    const u = nebRnd(), v = nebRnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = 90 + 130 * nebRnd();
+    const mat = new THREE.SpriteMaterial({
+      map: nebulaTex,
+      color: new THREE.Color(nebCols[i % nebCols.length]!),
+      transparent: true,
+      opacity: 0.05 + 0.04 * nebRnd(),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const spr = new THREE.Sprite(mat);
+    spr.position.set(
+      r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+    spr.scale.setScalar(40 + 60 * nebRnd());
+    scene.add(spr);
+  }
+  const glowTex = makeGlowTexture();
+  const sprites = new Map<string, { node: SystemNode; sprite: THREE.Sprite; phase: number; baseScale: number }>();
+  SYSTEMS.forEach((node, i) => {
+    const t = THEMES[node.theme];
+    const mat = new THREE.SpriteMaterial({
+      map: glowTex,
+      color: new THREE.Color(t.accent),
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    const frac = node.size;
+    const d = Math.hypot(...node.pos);
+    const baseScale = 2 * d * Math.tan((60 * Math.PI) / 360) * frac;
+    sprite.scale.setScalar(baseScale);
+    sprite.position.set(...node.pos);
+    scene.add(sprite);
+    sprites.set(node.id, { node, sprite, phase: (i / SYSTEMS.length) * Math.PI * 2, baseScale });
+  });
+
+  // ---- hover overlay (DOM ring that hugs the projected system) -----------
+  const hoverLayer = document.createElement('div');
+  hoverLayer.className = 'hover-layer';
+  const ring = document.createElement('div');
+  ring.className = 'jump-ring';
+  const label = document.createElement('div');
+  label.className = 'jump-label';
+  hoverLayer.append(ring, label);
+  document.body.appendChild(hoverLayer);
+  let hoveredId: string | null = null;
+
+  const screenPos = new THREE.Vector2();
+  function project(id: string, out: THREE.Vector2): boolean {
+    const e = sprites.get(id);
+    if (!e) return false;
+    const v = e.sprite.position.clone().project(camera);
+    out.set(((v.x + 1) / 2) * window.innerWidth, ((-v.y + 1) / 2) * window.innerHeight);
+    return v.z < 1 && v.z > -1;
+  }
+
+  function setHover(id: string | null) {
+    if (id === hoveredId) return;
+    hoveredId = id;
+    const node = id ? sprites.get(id)?.node ?? null : null;
+    if (node) {
+      label.textContent = 'Jump to \u00ab' + node.name + '\u00bb?';
+      hoverLayer.classList.add('is-visible');
+      hoverLayer.classList.toggle('is-hub', node.type === 'hub');
+    } else {
+      hoverLayer.classList.remove('is-visible');
+    }
+    cb.onHover(node);
+  }
+
+  function hitTest(x: number, y: number): string | null {
+    let best: string | null = null;
+    let bestD = Infinity;
+    for (const id of sprites.keys()) {
+      if (!project(id, screenPos)) continue;
+      const d = Math.hypot(x - screenPos.x, y - screenPos.y);
+      const limit = Math.max(34, sprites.get(id)!.node.size * 0.62 * window.innerHeight);
+      if (d < limit && d < bestD) {
+        best = id;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  // ---- steering: rate-based free look (full 3D) ---------------------------
+  let steerX = 0, steerY = 0;
+  let steerActive = false;
+  let yaw = 0, pitch = 0;
+  let lookFrozen = false; // during pan / hover
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    const hover = hitTest(e.clientX, e.clientY);
+    setHover(hover);
+    if (hover) { lookFrozen = true; return; }
+    lookFrozen = false;
+    steerActive = true;
+    steerX = (e.clientX / window.innerWidth) * 2 - 1;
+    steerY = -((e.clientY / window.innerHeight) * 2 - 1);
+  };
+  const onLeave = () => { steerActive = false; setHover(null); };
+
+  const onClick = (e: MouseEvent) => {
+    const t = e.target as HTMLElement | null;
+    (window as unknown as Record<string, unknown>).__lastClick = { x: e.clientX, y: e.clientY, t: t?.tagName ?? null, jumping, hovered: hoveredId };
+    if (t && t.closest('button, a, input, [data-action], .palette')) return;
+    if (jumping) return;
+    const id = hitTest(e.clientX, e.clientY);
+    setHover(id);
+    if (id) {
+      const node = sprites.get(id)?.node;
+      if (node) cb.onJump(node);
+    }
+  };
+
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('pointerleave', onLeave);
+  window.addEventListener('click', onClick);
+
+  // ---- pan (jump alignment) -----------------------------------------------
+  let panning = false;
+  function panToSystem(id: string, durMs: number, onDone?: () => void) {
+    const e = sprites.get(id);
+    if (!e || panning) { onDone?.(); return; }
+    const dir = e.sprite.position.clone().normalize();
+    const targetYaw = Math.atan2(-dir.x, -dir.z);
+    const targetPitch = Math.asin(Math.min(1, Math.max(-1, dir.y)));
+    // shortest yaw path
+    let dy = targetYaw - yaw;
+    while (dy > Math.PI) dy -= 2 * Math.PI;
+    while (dy < -Math.PI) dy += 2 * Math.PI;
+    const y0 = yaw, p0 = pitch;
+    panning = true;
+    lookFrozen = true;
+    const t0 = performance.now();
+    const step = () => {
+      if (disposed) return;
+      const p = Math.min(1, (performance.now() - t0) / durMs);
+      const e2 = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      yaw = y0 + dy * e2;
+      pitch = p0 + (targetPitch - p0) * e2;
+      if (p < 1) {
+        raf2 = requestAnimationFrame(step);
+      } else {
+        panning = false;
+        lookFrozen = false;
+        onDone?.();
+      }
+    };
+    cancelAnimationFrame(raf2);
+    raf2 = requestAnimationFrame(step);
+  }
+  let raf2 = 0;
+
+  function focusOn(id: string) {
+    if (jumping || panning) return;
+    panToSystem(id, 700);
+  }
+
+  // ---- frame state --------------------------------------------------------
+  let travel = 0;
+  let warpTravel = 0;
+  let clock = 0;
+  let last = performance.now();
+  let warpSpeed = 0;
+  let quadOpacity = 1;
+  let systemsAlpha = 1;
+  let systemsGrow = 1;
+  let jumping = false;
+  let visible = true;
+  let onScreen = true;
+
+  // ---- quality governor ---------------------------------------------------
+  let quality = 1;
+  const QUALITY_STEPS = [1, 0.75, 0.55, 0.4];
+  let qualityIndex = 0;
+  let slowFrames = 0;
+  let fastFrames = 0;
+  let emaMs = 16.7;
+
+  // ---- sizing -------------------------------------------------------------
+  function resize() {
+    const parent = canvas.parentElement ?? canvas;
+    const w = parent.clientWidth || window.innerWidth;
+    const h = parent.clientHeight || window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    const maxPixels = (lowPower ? 1_150_000 : 2_600_000) * quality;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2) * Math.sqrt(quality);
+    const wanted = w * h * dpr * dpr;
+    if (wanted > maxPixels) dpr *= Math.sqrt(maxPixels / wanted);
+    dpr = Math.max(dpr, 0.4);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h, false);
+    warpUniforms.uRes.value.set(w * dpr, h * dpr);
+    sfUniforms.uPixelRatio.value = dpr;
+  }
+
+  // ---- main loop ----------------------------------------------------------
+  function frame(now: number) {
+    raf = 0;
+    if (disposed) return;
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    clock += dt;
+    const t0 = performance.now();
+
+    // Forward drift: stars stream toward and past the camera.
+    travel += DRIFT * dt;
+    const posAttr = sfGeo.getAttribute('position') as THREE.BufferAttribute;
+    let wrapped = false;
+    for (let i = 0; i < sf.count; i++) {
+      const z = posAttr.getZ(i) - travel;
+      if (z > 1) {
+        posAttr.setZ(i, posAttr.getZ(i) - WRAP_SPAN);
+        wrapped = true;
+      }
+    }
+    if (wrapped) posAttr.needsUpdate = true;
+
+    // Steering: rate control; hover/pan freezes it.
+    void TAU_CAM;
+    const rate = lookFrozen || still ? 0 : 1;
+    let yawRate = steerActive ? steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03;
+    let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02;
+    if (!steerActive) {
+      yawRate *= 0.5;
+      pitchRate *= 0.5;
+    }
+    yaw += yawRate * rate * dt;
+    pitch += pitchRate * rate * dt;
+    pitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, pitch));
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+
+    // Warp crossfade: the quad fades in as speed rises; the 3D field recedes.
+    const warpMix = Math.min(1, Math.max(0, (warpSpeed - 0.02) / 0.1));
+    warpUniforms.uTime.value = clock;
+    warpUniforms.uSpeed.value = warpSpeed;
+    warpUniforms.uOpacity.value = quadOpacity * warpMix;
+    (warpUniforms.uCenter.value as THREE.Vector2).set(0, 0);
+    // Warp field travel (log-radius units), independent of the 3D drift.
+    warpTravel += (0.055 + Math.pow(warpSpeed, 1.45) * 3.0) * dt;
+    for (let i = 0; i < LAYERS.length; i++) {
+      travelVec[i] = (warpTravel * LAYERS[i]!.parallax) % periods[i]!;
+    }
+    sfUniforms.uTime.value = clock;
+    sfUniforms.uOpacity.value = 1 - warpMix;
+    sfUniforms.uTwinkle.value = (1 - Math.min(1, warpSpeed * 2)) * (still ? 0 : 1);
+
+    // Systems: pulse at rest, fade+shrink under warp.
+    for (const e of sprites.values()) {
+      const pulse = (still ? 1 : 1 + 0.05 * Math.sin(clock * 0.8 + e.phase)) * systemsGrow;
+      e.sprite.material.opacity = systemsAlpha * (0.82 + 0.18 * pulse);
+      e.sprite.scale.setScalar(e.baseScale * pulse);
+    }
+
+    // Hover overlay follows its target, sized to the system's angular size.
+    if (hoveredId) {
+      const e = sprites.get(hoveredId);
+      if (e && project(hoveredId, screenPos)) {
+        // Screen radius of the sprite (world scale -> px).
+        const center = e.sprite.position.clone().project(camera);
+        const edge = e.sprite.position.clone().add(new THREE.Vector3(e.baseScale / 2, 0, 0)).project(camera);
+        const rpx = Math.max(30, Math.hypot((edge.x - center.x) * window.innerWidth / 2, (edge.y - center.y) * window.innerHeight / 2) * 1.75);
+        hoverLayer.style.left = screenPos.x + 'px';
+        hoverLayer.style.top = screenPos.y + 'px';
+        hoverLayer.style.setProperty('--r', rpx + 'px');
+        hoverLayer.classList.add('is-placed');
+      } else {
+        hoverLayer.classList.remove('is-placed');
+      }
+    }
+
+    renderer.render(scene, camera);
+
+    cb.onSpeed?.(warpSpeed);
+
+    // Governor.
+    const frameMs = performance.now() - t0;
+    emaMs += (frameMs - emaMs) * 0.08;
+    if (emaMs > 42) slowFrames++;
+    else if (slowFrames > 0) slowFrames--;
+    if (emaMs < 22) fastFrames++;
+    else fastFrames = 0;
+    if (slowFrames >= 90 && qualityIndex < QUALITY_STEPS.length - 1) {
+      qualityIndex++;
+      quality = QUALITY_STEPS[qualityIndex]!;
+      slowFrames = 0;
+      resize();
+    } else if (slowFrames >= 240 && qualityIndex >= QUALITY_STEPS.length - 1) {
+      retire();
+      return;
+    } else if (fastFrames >= 1500 && qualityIndex > 0) {
+      qualityIndex--;
+      quality = QUALITY_STEPS[qualityIndex]!;
+      fastFrames = 0;
+      resize();
+    }
+
+    if (running()) raf = requestAnimationFrame(frame);
+  }
+
+  function running() {
+    return visible && onScreen && !disposed;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    visible = !document.hidden;
+    last = performance.now();
+    sync();
+  });
+  const io = new IntersectionObserver(([e]) => {
+    onScreen = !!e?.isIntersecting;
+    last = performance.now();
+    sync();
+  });
+  io.observe(canvas);
+  const ro = new ResizeObserver(() => { resize(); if (still) renderStill(); });
+  ro.observe(canvas.parentElement ?? canvas);
+
+  function sync() {
+    if (!running()) return;
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  function renderStill() {
+    warpTravel = 4.1;
+    for (let i = 0; i < LAYERS.length; i++) travelVec[i] = (warpTravel * LAYERS[i]!.parallax) % periods[i]!;
+    sfUniforms.uTime.value = 0;
+    sfUniforms.uOpacity.value = 1;
+    sfUniforms.uTwinkle.value = 0;
+    warpUniforms.uSpeed.value = 0;
+    warpUniforms.uOpacity.value = 0;
+    renderer.render(scene, camera);
+  }
+
+  if (still) {
+    resize();
+    renderStill();
+  } else {
+    resize();
+    raf = requestAnimationFrame(frame);
+  }
+
+  return {
+    setWarp(speed, opacity) {
+      warpSpeed = speed;
+      quadOpacity = opacity;
+    },
+    setSystemsAlpha(a, grow = 1) {
+      systemsAlpha = a;
+      systemsGrow = grow;
+    },
+    panToSystem,
+    focusOn,
+    get jumping() {
+      return jumping;
+    },
+    set jumping(v: boolean) {
+      jumping = v;
+      if (v) setHover(null); // the ring must not ride above the warp
+    },
+    getState() {
+      return {
+        warpSpeed, quadOpacity, systemsAlpha, jumping, disposed,
+        qualityIndex, hasCanvas: !!document.querySelector('canvas#space-canvas'),
+      };
+    },
+    getScreenPositions() {
+      const out: Record<string, { x: number; y: number; z: number }> = {};
+      for (const id of sprites.keys()) {
+        const v = sprites.get(id)!.sprite.position.clone().project(camera);
+        out[id] = {
+          x: ((v.x + 1) / 2) * window.innerWidth,
+          y: ((-v.y + 1) / 2) * window.innerHeight,
+          z: v.z,
+        };
+      }
+      return out;
+    },
+    getHovered() {
+      return hoveredId;
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf2);
+      io.disconnect();
+      ro.disconnect();
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('click', onClick);
+      renderer.dispose();
+    },
+  };
+}
+
+function makeNebulaTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d')!;
+  // Irregular cloud: several overlapping soft blobs.
+  const rnd = mulberry32(4242);
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + rnd() * 128;
+    const y = 64 + rnd() * 128;
+    const r = 30 + rnd() * 90;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.6, 'rgba(255,255,255,0.05)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeGlowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.18, 'rgba(255,255,255,0.85)');
+  g.addColorStop(0.4, 'rgba(255,255,255,0.28)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
