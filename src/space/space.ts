@@ -5,8 +5,9 @@ import { THEMES } from '../core/theme';
 import { hashStr, mulberry32 } from '../core/rand';
 
 // ---- motion constants ----------------------------------------------------
-const DRIFT = 1.2;          // u/s — near stars stream past in ~50s
+const DRIFT = 0.8;          // u/s — near stars stream past in ~75s
 const WRAP_SPAN = 240;      // z-span of the star volume
+const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
 const TAU_CAM = 0.18;       // steering damping
 const MAX_YAW_RATE = 0.62;  // rad/s at full cursor offset
 const MAX_PITCH_RATE = 0.42;
@@ -107,9 +108,11 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
     const members = Math.floor(40 + rnd() * 80);
     const warm = rnd() < 0.4;
     for (let m = 0; m < members; m++) {
-      const g = rnd() + rnd() + rnd() - 1.5; // gaussian-ish blob
+      const gx = rnd() + rnd() + rnd() - 1.5; // independent gaussians per axis
+      const gy = rnd() + rnd() + rnd() - 1.5;
+      const gz = rnd() + rnd() + rnd() - 1.5;
       const spread = 5 + 11 * rnd();
-      pos.push(cx + g * spread, cy + g * spread * 0.8, cz + g * spread);
+      pos.push(cx + gx * spread, cy + gy * spread * 0.8, cz + gz * spread);
       const t = warm ? 0.35 + 0.5 * rnd() : 0.5 + 0.45 * rnd();
       const c = temp(t);
       const b = 0.65 + 0.35 * rnd();
@@ -299,6 +302,18 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     sprites.set(node.id, { node, sprite, phase: (i / SYSTEMS.length) * Math.PI * 2, baseScale });
   });
 
+  // ---- persistent system markers (always visible, translucent) ------------
+  const markersLayer = document.createElement('div');
+  markersLayer.className = 'sys-markers';
+  const markers = new Map<string, HTMLElement>();
+  for (const id of sprites.keys()) {
+    const el = document.createElement('div');
+    el.className = 'sys-marker' + (sprites.get(id)!.node.type === 'hub' ? ' sys-marker--hub' : '');
+    markersLayer.appendChild(el);
+    markers.set(id, el);
+  }
+  document.body.appendChild(markersLayer);
+
   // ---- hover overlay (DOM ring that hugs the projected system) -----------
   const hoverLayer = document.createElement('div');
   hoverLayer.className = 'hover-layer';
@@ -471,13 +486,15 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     clock += dt;
     const t0 = performance.now();
 
-    // Forward drift: stars stream toward and past the camera.
+    // Forward drift: stars stream toward and past the camera. A star wraps
+    // only once it is well behind the camera (WRAP_HALF), so the back
+    // hemisphere stays full of stars — the sky never empties behind you.
     travel += DRIFT * dt;
     const posAttr = sfGeo.getAttribute('position') as THREE.BufferAttribute;
     let wrapped = false;
     for (let i = 0; i < sf.count; i++) {
       const z = posAttr.getZ(i) - travel;
-      if (z > 1) {
+      if (z > WRAP_HALF) {
         posAttr.setZ(i, posAttr.getZ(i) - WRAP_SPAN);
         wrapped = true;
       }
@@ -487,7 +504,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     // Steering: rate control; hover/pan freezes it.
     void TAU_CAM;
     const rate = lookFrozen || still ? 0 : 1;
-    let yawRate = steerActive ? steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03;
+    let yawRate = steerActive ? -steerX * MAX_YAW_RATE : Math.sin(clock * 0.05) * 0.03;
     let pitchRate = steerActive ? steerY * MAX_PITCH_RATE : Math.cos(clock * 0.037) * 0.02;
     if (!steerActive) {
       yawRate *= 0.5;
@@ -519,6 +536,24 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       const pulse = (still ? 1 : 1 + 0.05 * Math.sin(clock * 0.8 + e.phase)) * systemsGrow;
       e.sprite.material.opacity = systemsAlpha * (0.82 + 0.18 * pulse);
       e.sprite.scale.setScalar(e.baseScale * pulse);
+    }
+
+    // Persistent markers follow their systems; the hovered one steps aside
+    // for the jump ring.
+    for (const [id, el] of markers) {
+      const e = sprites.get(id);
+      if (!e || systemsAlpha < 0.02 || !project(id, screenPos)) {
+        el.style.opacity = '0';
+        continue;
+      }
+      const rpx = Math.max(14, e.node.size * 0.5 * window.innerHeight);
+      el.style.left = screenPos.x + 'px';
+      el.style.top = screenPos.y + 'px';
+      el.style.width = rpx * 2.6 + 'px';
+      el.style.height = rpx * 2.6 + 'px';
+      el.style.opacity = String(
+        (id === hoveredId ? 0 : 0.4) * systemsAlpha * (jumping ? 0 : 1)
+      );
     }
 
     // Hover overlay follows its target, sized to the system's angular size.
@@ -657,6 +692,8 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('click', onClick);
+      markersLayer.remove();
+      hoverLayer.remove();
       renderer.dispose();
     },
   };

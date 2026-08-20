@@ -58,6 +58,39 @@
   border-color: color-mix(in srgb, var(--c-spice) 70%, transparent);
 }
 
+/* ---- persistent system markers ------------------------------------------ */
+.sys-markers {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.sys-marker {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(185, 195, 210, 0.3);
+  background: radial-gradient(
+    circle,
+    rgba(150, 165, 185, 0.09) 0%,
+    rgba(150, 165, 185, 0.03) 58%,
+    transparent 76%
+  );
+  opacity: 0.4;
+  transition: opacity 0.25s ease;
+}
+
+.sys-marker--hub {
+  border-color: rgba(232, 201, 143, 0.38);
+  background: radial-gradient(
+    circle,
+    rgba(232, 201, 143, 0.1) 0%,
+    rgba(232, 201, 143, 0.04) 58%,
+    transparent 76%
+  );
+}
+
 /* ---- hover ring + jump label ------------------------------------------- */
 .hover-layer {
   position: fixed;

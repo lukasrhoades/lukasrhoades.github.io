@@ -1,0 +1,8 @@
+fix: space view — yaw direction, full-sky starfield, real clusters, spread systems with persistent markers
+
+- Yaw inversion fixed: cursor right now looks right (verified: hub slides 720->578 left on screen)
+- Back hemisphere was starless (stars wrapped the instant they passed the camera); now they wrap 120u behind, so the sky is full in every direction
+- Cluster members used one shared gaussian draw per axis, collapsing every cluster into a straight line; now three independent gaussians form true blobs
+- Star systems were all within ~15 degrees of screen center; spread across the sky (up to ~25deg in four quadrants + children)
+- Every system now carries an always-visible translucent marker ring (gold for the hub), dimmed to opacity 0.4, yielding to the jump ring on hover
+- Verified: yaw direction, 9/9 markers rendered, front/back star density 0.027/0.021
