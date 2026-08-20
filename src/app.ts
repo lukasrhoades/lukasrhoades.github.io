@@ -1,10 +1,11 @@
 import { createSpace, type SpaceApi } from './space/space';
-import { bySlug, type SystemNode } from './core/data';
+import { byId, bySlug, type SystemNode } from './core/data';
 import { parsePath, type Route } from './core/router';
 import { tween, easeOutCubic, easeInOutCubic, type Tween } from './core/tween';
 import { renderContentPage } from './pages/content';
 import { createHud } from './ui/hud';
 import { createPalette } from './ui/palette';
+import { createMap } from './ui/map';
 import { showIntro } from './ui/intro';
 
 const BOOST_MS = 650; // coast -> lightspeed
@@ -24,12 +25,52 @@ export function boot(root: HTMLElement) {
   let pageEl: HTMLElement | null = null;
   let pageNode: SystemNode | null = null;
   let lastSystemId: string | null = null;
+  let currentId = 'hub'; // where the visitor is on the graph
   let jumping = false;
   let tweens: Tween[] = [];
   let sequence = 0; // guards stale timelines
+  let pageOpen = false; // content page covering the space scene
+  let overlayCount = 0; // star map / palette open
 
-  const hud = createHud(ui, () => palette.open(), () => leaveToSpace());
-  const palette = createPalette(ui, (n) => travelTo(n));
+  const hud = createHud(ui, () => openMap(), () => leaveToSpace());
+  const palette = createPalette(
+    ui,
+    (n) => travelTo(n),
+    {
+      onOpen: () => {
+        map.close();
+        overlayOpen();
+      },
+      onClose: overlayClose,
+    }
+  );
+  const map = createMap(
+    ui,
+    (n) => {
+      map.close();
+      travelTo(n);
+    },
+    { onOpen: overlayOpen, onClose: overlayClose }
+  );
+
+  function openMap() {
+    map.open();
+  }
+
+  function overlayOpen() {
+    overlayCount++;
+    space.setPaused(true);
+  }
+
+  function overlayClose() {
+    overlayCount = Math.max(0, overlayCount - 1);
+    if (overlayCount === 0) space.setPaused(pageOpen);
+  }
+
+  function refreshReachable() {
+    const node = byId.get(currentId);
+    space.setReachable(node ? node.related : []);
+  }
 
   const space: SpaceApi = createSpace(canvas, {
     onJump: (n) => travelTo(n),
@@ -47,6 +88,7 @@ export function boot(root: HTMLElement) {
     getState: () => ({ ...space.getState(), appJumping: jumping }),
     getScreenPositions: () => space.getScreenPositions(),
     getHovered: () => space.getHovered(),
+    getCurrent: () => currentId,
   };
 
   // ---- timeline helpers ----------------------------------------------------
@@ -97,10 +139,17 @@ export function boot(root: HTMLElement) {
     pages.appendChild(pageEl);
     revealPage(pageEl);
     pageNode = node;
+    currentId = node.id;
+    refreshReachable();
+    map.setCurrent(node.id);
     hud.setView('content');
     hud.setRegion(node.name.toUpperCase() + ' · SECTOR ' + Math.abs(node.pos[2]).toFixed(0));
     document.title = node.name + ' — Lukas Rhoades';
     lastSystemId = node.id;
+    // The space scene stands still and hides its systems behind the page.
+    pageOpen = true;
+    space.setSystemsAlpha(0);
+    space.setPaused(true);
     window.scrollTo(0, 0);
   }
 
@@ -108,6 +157,8 @@ export function boot(root: HTMLElement) {
     pageEl?.remove();
     pageEl = null;
     pageNode = null;
+    pageOpen = false;
+    if (overlayCount === 0) space.setPaused(false);
     hud.setView('space');
     hud.setRegion('DEEP SPACE');
     document.title = 'Lukas Rhoades';
@@ -132,6 +183,8 @@ export function boot(root: HTMLElement) {
       pageEl = null;
       pageNode = null;
     }
+    pageOpen = false;
+    space.setPaused(overlayCount > 0);
 
     // 1. Steady pan: align the target system with screen centre.
     // 2. Warp: boost, cruise, decelerate; the streaks converge where the
@@ -165,11 +218,13 @@ export function boot(root: HTMLElement) {
       if (seq !== sequence) return;
       killTweens();
       space.setWarp(0, 1);
-      space.setSystemsAlpha(1, 1);
       space.jumping = false;
       jumping = false;
-      if (node.type === 'hub') palette.open();
-      else navigate(node.slug);
+      if (node.type === 'hub') {
+        overlayOpen();
+        map.open();
+        map.setCurrent(node.id);
+      } else navigate(node.slug);
     }
   }
 
@@ -181,6 +236,8 @@ export function boot(root: HTMLElement) {
       return;
     }
     const origin = pageNode;
+    pageOpen = false;
+    space.setPaused(false);
     // Pan toward the origin system while the warp whoosh covers the motion.
     space.focusOn(origin.id);
     jumping = true;
@@ -246,6 +303,7 @@ export function boot(root: HTMLElement) {
   });
 
   // ---- start ---------------------------------------------------------------
+  refreshReachable();
   applyRoute(route);
   if (route.kind === 'space' && !still) showIntro(ui);
 }

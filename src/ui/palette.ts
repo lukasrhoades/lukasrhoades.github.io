@@ -6,7 +6,7 @@ export interface PaletteApi {
   destroy(): void;
 }
 
-export function createPalette(container: HTMLElement, onJump: (n: SystemNode) => void): PaletteApi {
+export function createPalette(container: HTMLElement, onJump: (n: SystemNode) => void, opts?: { onOpen?: () => void; onClose?: () => void }): PaletteApi {
   const overlay = document.createElement('div');
   overlay.className = 'palette';
   overlay.hidden = true;
@@ -90,6 +90,7 @@ export function createPalette(container: HTMLElement, onJump: (n: SystemNode) =>
   }
 
   function openIt() {
+    opts?.onOpen?.();
     open = true;
     overlay.hidden = false;
     render(input.value);
@@ -98,9 +99,11 @@ export function createPalette(container: HTMLElement, onJump: (n: SystemNode) =>
   }
 
   function close() {
+    if (!open) return;
     open = false;
     overlay.hidden = true;
     input.blur();
+    opts?.onClose?.();
   }
 
   overlay.addEventListener('mousedown', (e) => {

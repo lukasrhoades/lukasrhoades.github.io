@@ -11,7 +11,6 @@ const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
 const TAU_CAM = 0.18;       // steering damping
 const MAX_YAW_RATE = 0.62;  // rad/s at full cursor offset
 const MAX_PITCH_RATE = 0.42;
-const PITCH_LIMIT = 1.22;   // ~70deg, no roll
 
 const LAYERS_FULL = [
   { cellH: 0.8, parallax: 0.62 }, { cellH: 0.58, parallax: 1.35 },
@@ -40,9 +39,13 @@ export interface SpaceApi {
   focusOn(id: string): void;
   get jumping(): boolean;
   set jumping(v: boolean);
-  getState(): { warpSpeed: number; quadOpacity: number; systemsAlpha: number; jumping: boolean; disposed: boolean; qualityIndex: number; hasCanvas: boolean };
+  getState(): { warpSpeed: number; quadOpacity: number; systemsAlpha: number; jumping: boolean; disposed: boolean; qualityIndex: number; hasCanvas: boolean; paused: boolean };
   getScreenPositions(): Record<string, { x: number; y: number; z: number }>;
   getHovered(): string | null;
+  /** One-hop reachable systems: everything else renders as plain stars. */
+  setReachable(ids: Iterable<string>): void;
+  /** Freeze the world (star map / palette open). */
+  setPaused(p: boolean): void;
   dispose(): void;
 }
 
@@ -82,9 +85,23 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
     let x = r * Math.sin(phi) * Math.cos(theta);
     let y = r * Math.cos(phi);
     let z = r * Math.sin(phi) * Math.sin(theta);
-    // Galactic band: a third of the field hugs a dusty plane.
-    if (rnd() < 0.34) {
-      y = (rnd() - 0.5) * 5 + Math.sin(theta * 6 + r) * 2.2;
+    // A faint tilted galactic band: a minority of stars, gaussian around a
+    // plane rotated ~55deg off the camera axis — a dust lane, not a belt.
+    if (rnd() < 0.16) {
+      const g = (rnd() + rnd() + rnd() - 1.5) * 6;
+      const tilt = 0.96; // ~55deg
+      const ca = Math.cos(tilt), sa = Math.sin(tilt);
+      const y2 = g * ca - z * sa;
+      z = g * sa + z * ca;
+      y = y2;
+      const warm = 0.55 + 0.3 * rnd();
+      const c = temp(warm);
+      const b = (0.28 + 0.3 * rnd()) * (0.5 + 0.5 * rnd());
+      color.push(c[0] * b, c[1] * b, c[2] * b);
+      size.push((0.9 + 1.9 * rnd()) * 0.8);
+      phase.push(rnd());
+      pos.push(x, y, z);
+      continue;
     }
     pos.push(x, y, z);
     const t = 0.08 + 0.84 * rnd();
@@ -95,8 +112,8 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
     phase.push(rnd());
   }
 
-  // Star clusters: formations you can fly past.
-  const N_CL = lowPower ? 5 : 9;
+  // Star clusters: sparse formations you can fly past.
+  const N_CL = lowPower ? 4 : 6;
   for (let c = 0; c < N_CL; c++) {
     const u = rnd(), v = rnd();
     const theta = 2 * Math.PI * u;
@@ -105,13 +122,13 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
     const cx = rc * Math.sin(phi) * Math.cos(theta);
     const cy = rc * Math.cos(phi);
     const cz = rc * Math.sin(phi) * Math.sin(theta);
-    const members = Math.floor(40 + rnd() * 80);
+    const members = Math.floor(30 + rnd() * 40);
     const warm = rnd() < 0.4;
     for (let m = 0; m < members; m++) {
       const gx = rnd() + rnd() + rnd() - 1.5; // independent gaussians per axis
       const gy = rnd() + rnd() + rnd() - 1.5;
       const gz = rnd() + rnd() + rnd() - 1.5;
-      const spread = 5 + 11 * rnd();
+      const spread = 6 + 10 * rnd();
       pos.push(cx + gx * spread, cy + gy * spread * 0.8, cz + gz * spread);
       const t = warm ? 0.35 + 0.5 * rnd() : 0.5 + 0.45 * rnd();
       const c = temp(t);
@@ -164,7 +181,7 @@ void main() {
   float d = length(gl_PointCoord - 0.5);
   float a = smoothstep(0.5, 0.02, d);
   a = a * a * (1.35 - 0.35 * d);
-  float tw = 1.0 + uTwinkle * 0.22 * sin(uTime * 1.6 + vPhase * 6.28318);
+  float tw = 1.0 + uTwinkle * 0.14 * sin(uTime * 1.6 + vPhase * 6.28318);
   gl_FragColor = vec4(vColor * (a * uOpacity * tw), 1.0);
 }`;
 
@@ -179,10 +196,11 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
   if (!gl) {
     document.body.classList.add('no-canvas');
-    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, dispose() {} };
+    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false, paused: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, setReachable() {}, setPaused() {}, dispose() {} };
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: false, powerPreference: 'high-performance' });
+  canvas.style.zIndex = '0';
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
@@ -338,7 +356,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     if (id === hoveredId) return;
     hoveredId = id;
     const node = id ? sprites.get(id)?.node ?? null : null;
-    if (node) {
+    if (node && id && reachable.has(id)) {
       label.textContent = 'Jump to \u00ab' + node.name + '\u00bb?';
       hoverLayer.classList.add('is-visible');
       hoverLayer.classList.toggle('is-hub', node.type === 'hub');
@@ -352,6 +370,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     let best: string | null = null;
     let bestD = Infinity;
     for (const id of sprites.keys()) {
+      if (!reachable.has(id)) continue;
       if (!project(id, screenPos)) continue;
       const d = Math.hypot(x - screenPos.x, y - screenPos.y);
       const limit = Math.max(34, sprites.get(id)!.node.size * 0.62 * window.innerHeight);
@@ -450,6 +469,8 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   let jumping = false;
   let visible = true;
   let onScreen = true;
+  let paused = false;
+  let reachable = new Set<string>();
 
   // ---- quality governor ---------------------------------------------------
   let quality = 1;
@@ -512,7 +533,6 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     }
     yaw += yawRate * rate * dt;
     pitch += pitchRate * rate * dt;
-    pitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, pitch));
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
 
@@ -531,10 +551,12 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     sfUniforms.uOpacity.value = 1 - warpMix;
     sfUniforms.uTwinkle.value = (1 - Math.min(1, warpSpeed * 2)) * (still ? 0 : 1);
 
-    // Systems: pulse at rest, fade+shrink under warp.
+    // Systems: pulse at rest, fade+shrink under warp. One-hop systems stay
+    // bright; the rest read as ordinary stars until they become reachable.
     for (const e of sprites.values()) {
       const pulse = (still ? 1 : 1 + 0.05 * Math.sin(clock * 0.8 + e.phase)) * systemsGrow;
-      e.sprite.material.opacity = systemsAlpha * (0.82 + 0.18 * pulse);
+      const reach = reachable.has(e.node.id) ? 1 : 0.45;
+      e.sprite.material.opacity = systemsAlpha * (0.82 + 0.18 * pulse) * reach;
       e.sprite.scale.setScalar(e.baseScale * pulse);
     }
 
@@ -542,7 +564,8 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     // for the jump ring.
     for (const [id, el] of markers) {
       const e = sprites.get(id);
-      if (!e || systemsAlpha < 0.02 || !project(id, screenPos)) {
+      const reach = reachable.has(id);
+      if (!e || systemsAlpha < 0.02 || !reach || !project(id, screenPos)) {
         el.style.opacity = '0';
         continue;
       }
@@ -603,7 +626,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   }
 
   function running() {
-    return visible && onScreen && !disposed;
+    return visible && onScreen && !disposed && !paused;
   }
 
   document.addEventListener('visibilitychange', () => {
@@ -665,7 +688,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     getState() {
       return {
         warpSpeed, quadOpacity, systemsAlpha, jumping, disposed,
-        qualityIndex, hasCanvas: !!document.querySelector('canvas#space-canvas'),
+        qualityIndex, hasCanvas: !!document.querySelector('canvas#space-canvas'), paused,
       };
     },
     getScreenPositions() {
@@ -682,6 +705,14 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     },
     getHovered() {
       return hoveredId;
+    },
+    setReachable(ids: Iterable<string>) {
+      reachable = new Set(ids);
+    },
+    setPaused(p: boolean) {
+      paused = p;
+      if (p) steerActive = false;
+      sync();
     },
     dispose() {
       disposed = true;
