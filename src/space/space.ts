@@ -11,7 +11,10 @@ const WRAP_HALF = 120;      // wrap once a star is 120u behind the camera
 const STEER_DEAD = 0.12;    // cursor inside this (normalised) radius: view still
 const MAX_YAW_RATE = 0.55;  // rad/s of turn at the extreme right/left edge
 const MAX_PITCH_RATE = 0.38; // rad/s of tilt at the extreme top/bottom edge
-const ROLL_CORRECT = 25.0;  // 1/s — how fast the scene's up re-aligns to its transported reference
+const ROLL_CORRECT = 25.0;  // 1/s — how fast the scene's up re-aligns to the reference
+const REF_RATE = 0.4;       // rad/s — max speed the reference itself may rotate
+const ANCHOR_IN = 0.08;     // view-plane projection of world up below which the
+const ANCHOR_OUT = 0.3;     //   reference detaches from world up (near the pole)
 
 
 const LAYERS_FULL = [
@@ -44,7 +47,7 @@ export interface SpaceApi {
   getState(): { warpSpeed: number; quadOpacity: number; systemsAlpha: number; jumping: boolean; disposed: boolean; qualityIndex: number; hasCanvas: boolean; paused: boolean };
   getScreenPositions(): Record<string, { x: number; y: number; z: number }>;
   getHovered(): string | null;
-  getCameraQ(): { x: number; y: number; z: number; w: number; vx: number; vy: number; vz: number; steerX: number; steerY: number };
+  getCameraQ(): { x: number; y: number; z: number; w: number; vx: number; vy: number; vz: number; ux: number; uy: number; uz: number; steerX: number; steerY: number };
   /** One-hop reachable systems: everything else renders as plain stars. */
   setReachable(ids: Iterable<string>): void;
   /** Freeze the world (star map / palette open). */
@@ -199,7 +202,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
   if (!gl) {
     document.body.classList.add('no-canvas');
-    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false, paused: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, setReachable() {}, setPaused() {}, getCameraQ() { return { x: 0, y: 0, z: 0, w: 1, vx: 0, vy: 0, vz: -1, steerX: 0, steerY: 0 }; }, dispose() {} };
+    return { setWarp() {}, setSystemsAlpha() {}, panToSystem() {}, focusOn() {}, get jumping() { return false; }, set jumping(_v: boolean) {}, getState() { return { warpSpeed: 0, quadOpacity: 1, systemsAlpha: 1, jumping: false, disposed: true, qualityIndex: 0, hasCanvas: false, paused: false }; }, getScreenPositions() { return {}; }, getHovered() { return null; }, setReachable() {}, setPaused() {}, getCameraQ() { return { x: 0, y: 0, z: 0, w: 1, vx: 0, vy: 0, vz: -1, ux: 0, uy: 1, uz: 0, steerX: 0, steerY: 0 }; }, dispose() {} };
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: false, powerPreference: 'high-performance' });
@@ -407,13 +410,19 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let steerX = 0, steerY = 0; // normalised cursor position — sets the pan rates
   let lookFrozen = false; // during slerp pans only — hover never freezes
-  // Roll cancellation state — parallel transport.
-  // The reference "up" is the camera's own previous up, projected onto the
-  // new view plane each frame. It is continuous across the poles (it never
-  // depends on world up), so gliding over the top never flips the scene and
-  // roll never accumulates: up stays up on screen at every orientation.
+  // Roll cancellation state — hybrid reference.
+  // Far from the poles the reference anchors to world up, so the scene is
+  // always upright relative to the world. Within a small cone of vertical
+  // the anchor fades out and parallel transport takes over (the camera's own
+  // previous up, projected onto the view plane), which is continuous across
+  // the pole — no flip. Past the pole the anchor re-engages and the
+  // reference rights itself at a bounded rate: a slow, gentle rotation,
+  // never a snap, never a lingering inverted scene.
+  const worldUp = new THREE.Vector3(0, 1, 0);
   const upPrev = new THREE.Vector3(0, 1, 0);
   const refUp = new THREE.Vector3(0, 1, 0);
+  const transportUp = new THREE.Vector3(0, 1, 0);
+  const worldRef = new THREE.Vector3(0, 1, 0);
   const rightV = new THREE.Vector3();
   const upV = new THREE.Vector3();
   const basisM = new THREE.Matrix4();
@@ -583,20 +592,39 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       }
     }
 
-    // Roll cancellation via parallel transport: transport the previous up
-    // onto the current view plane and align to it. Only roll changes — the
-    // view direction is untouched. No world anchoring, so no flip at the
-    // pole and no accumulating roll: holding a corner is one smooth glide.
+    // Roll cancellation: align the camera's up to a hybrid reference.
+    // Only roll changes — the view direction is untouched. Holding a corner
+    // is one smooth glide; swapping sides never inverts the scene.
     if (!still && !jumping) {
       const viewDir = vTmp.set(0, 0, -1).applyQuaternion(camera.quaternion).clone();
-      refUp.copy(upPrev).addScaledVector(viewDir, -upPrev.dot(viewDir));
-      if (refUp.lengthSq() < 1e-10) refUp.copy(upPrev);
-      refUp.normalize();
+      // Parallel transport of the previous up (continuous at the pole) and
+      // the world-up projection (upright far from the pole).
+      transportUp.copy(upPrev).addScaledVector(viewDir, -upPrev.dot(viewDir));
+      worldRef.copy(worldUp).addScaledVector(viewDir, -worldUp.dot(viewDir));
+      const pLen = worldRef.length();
+      let target: THREE.Vector3;
+      if (transportUp.lengthSq() < 1e-10 || pLen < 1e-8) {
+        target = refUp; // degenerate: hold the current reference
+      } else {
+        transportUp.normalize();
+        worldRef.normalize();
+        const anchor = Math.min(1, Math.max(0, (pLen - ANCHOR_IN) / (ANCHOR_OUT - ANCHOR_IN)));
+        target = transportUp.clone().lerp(worldRef, anchor).normalize();
+      }
+      // Move the reference toward its target at a bounded angular speed.
+      const ang = refUp.angleTo(target);
+      if (ang > 1e-4) {
+        refUp.lerp(target, Math.min(1, (REF_RATE * dt) / ang)).normalize();
+      }
+      // Align the camera's up to the reference, rate-limited so even a
+      // large correction after a jump-pan is a gentle rotation.
       rightV.copy(viewDir).cross(refUp).normalize();
       upV.copy(rightV).cross(viewDir).normalize();
       basisM.makeBasis(rightV, upV, viewDir.clone().negate());
       qNoRoll.setFromRotationMatrix(basisM);
-      camera.quaternion.slerp(qNoRoll, 1 - Math.exp(-dt * ROLL_CORRECT));
+      const corrAng = camera.quaternion.angleTo(qNoRoll);
+      const corrStep = Math.min(1 - Math.exp(-dt * ROLL_CORRECT), (REF_RATE * dt) / Math.max(corrAng, 1e-6));
+      camera.quaternion.slerp(qNoRoll, corrStep);
       camera.quaternion.normalize();
       upPrev.copy(upV);
     }
@@ -785,7 +813,8 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     getCameraQ() {
       const q = camera.quaternion;
       const v = camera.getWorldDirection(new THREE.Vector3());
-      return { x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, steerX, steerY };
+      const u = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      return { x: q.x, y: q.y, z: q.z, w: q.w, vx: v.x, vy: v.y, vz: v.z, ux: u.x, uy: u.y, uz: u.z, steerX, steerY };
     },
     setReachable(ids: Iterable<string>) {
       reachable = new Set(ids);

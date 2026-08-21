@@ -1,6 +1,6 @@
-fix: corner-hold glides smoothly over the pole — parallel-transport roll cancellation
+fix: scene never inverts when swapping sides — hybrid roll reference (world anchor + parallel transport)
 
-- The roll reference no longer anchors to world up (which degenerates at vertical and forced a ~180deg scene flip when a corner-hold crossed the top); it is now the camera own previous up, parallel-transported onto the current view plane
-- Result: holding a corner is one continuous glide — up, over the pole, and down the back — zero reversals, zero roll accumulation, no flip, ever
-- Roll correction tracks the fast-moving reference without lag (25/s against a transported target that differs from the camera by only the frame roll)
-- Verified: 9s corner-hold crossing the pole — 0 reversals, max roll 0.0deg, smooth monotonic view trajectory; hover stickiness, jump loop, warp freeze all intact
+- Root cause: pure parallel transport had no absolute anchor, so after gliding over the pole the scene orientation drifted up to 180deg from the world — a swap of sides then made the starfield look inverted
+- The reference now anchors to world up whenever the view is outside a ~15deg cone of vertical (scene always upright), fades to parallel transport inside the cone (no flip at the pole), and past the pole rights itself at a bounded rate (0.4 rad/s) — a gentle settling rotation, never a snap, never a lingering inversion
+- Large corrections (e.g. after jump pans) are rate-limited too
+- Verified: pole crossing 0 NaN / 0 reversals / max up-step 0.041; scene rights 0.01 -> 0.39 in 8s; swap after pole shows no flip (upY 0.3, roll 4.2 transient); full jump loop green
