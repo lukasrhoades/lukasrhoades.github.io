@@ -10,6 +10,3 @@ export function parsePath(path: string): Route {
   return { kind: 'content', slug: p.slice(1) };
 }
 
-export function hrefFor(slug: string): string {
-  return slug === '/' ? '/' : slug;
-}

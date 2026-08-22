@@ -32,24 +32,28 @@ export function boot(root: HTMLElement) {
   let overlayCount = 0; // star map / palette open
 
   const hud = createHud(ui, () => openMap(), () => leaveToSpace());
-  const palette = createPalette(
-    ui,
-    (n) => quickTravel(n),
-    {
-      onOpen: () => {
-        map.close();
-        overlayOpen();
-      },
-      onClose: overlayClose,
-    }
-  );
+  // The ⌘K quick-jump palette manages itself (its own key handler); we only
+  // wire its open/close into the overlay pause and the map.
+  createPalette(ui, (n) => quickTravel(n), {
+    onOpen: () => {
+      map.close();
+      overlayOpen();
+    },
+    onClose: overlayClose,
+  });
   const map = createMap(
     ui,
     (n) => {
       map.close();
       travelTo(n);
     },
-    { onOpen: overlayOpen, onClose: overlayClose }
+    {
+      onOpen: overlayOpen,
+      onClose: () => {
+        overlayClose();
+        if (route.kind === 'map') navigate('/');
+      },
+    }
   );
 
   function openMap() {
@@ -80,6 +84,8 @@ export function boot(root: HTMLElement) {
   });
 
   // Dev hook: lets a screenshot harness drive the scene directly.
+  // Exposed only in development; the production bundle doesn't ship it.
+  if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__dsh = {
     setWarp: (s: number, o: number) => space.setWarp(s, o),
     setSystemsAlpha: (a: number) => space.setSystemsAlpha(a),
@@ -90,11 +96,19 @@ export function boot(root: HTMLElement) {
     getCameraQ: () => space.getCameraQ(),
     getCurrent: () => currentId,
   };
+  }
 
   // ---- timeline helpers ----------------------------------------------------
   function killTweens() {
     for (const t of tweens) t.cancel();
     tweens = [];
+  }
+
+  /** Append tweens, discarding any that already finished — keeps the array
+   *  bounded to active timelines over a long session. */
+  function keepTween(...ts: Tween[]): Tween {
+    tweens = [...tweens.filter((x) => !x.done), ...ts];
+    return ts[0]!;
   }
 
   /** Reveal a page by tweening opacity/translate — driven by the same rAF
@@ -108,7 +122,7 @@ export function boot(root: HTMLElement) {
     }
     el.style.opacity = '0';
     el.style.transform = 'translateY(16px)';
-    tweens.push(
+    keepTween(
       tween(0, 1, 700, easeOutCubic, (v) => {
         el.style.opacity = String(v);
         el.style.transform = v < 1 ? 'translateY(' + (1 - v) * 16 + 'px)' : 'none';
@@ -123,7 +137,7 @@ export function boot(root: HTMLElement) {
       done?.();
       return;
     }
-    tweens.push(
+    keepTween(
       tween(1, 0, ms, easeOutCubic, (v) => {
         el.style.opacity = String(v);
       }, () => {
@@ -191,7 +205,7 @@ export function boot(root: HTMLElement) {
 
   // ---- travel: space -> hyperspace -> page ---------------------------------
   function travelTo(node: SystemNode) {
-    (window as unknown as Record<string, unknown>).__lastTravel = node.id;
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lastTravel = node.id;
     if (jumping) return;
     if (still) {
       navigate(node.slug);
@@ -216,7 +230,7 @@ export function boot(root: HTMLElement) {
     //    system was centred, so the jump flies INTO the clicked star.
     space.panToSystem(node.id, 950, () => {
       if (seq !== sequence) return;
-      tweens.push(
+      keepTween(
         tween(0, 1, BOOST_MS, easeOutCubic, (v) => space.setWarp(v, 1)),
         tween(1, 0, BOOST_MS + 120, easeOutCubic, (v) => space.setSystemsAlpha(v, 1 - 0.22 * (1 - v)))
       );
@@ -280,7 +294,7 @@ export function boot(root: HTMLElement) {
       pageNode = null;
     }
     // The systems fade back in as the page lifts.
-    tweens.push(tween(0, 1, 520, easeOutCubic, (v) => space.setSystemsAlpha(v)));
+    keepTween(tween(0, 1, 520, easeOutCubic, (v) => space.setSystemsAlpha(v)));
 
     window.setTimeout(() => {
       if (seq !== sequence) return;
@@ -301,8 +315,7 @@ export function boot(root: HTMLElement) {
       if (node) showPage(node);
       else hud.toast('Unknown destination');
     } else if (next.kind === 'map') {
-      // Milestone 2: the star map screen. For now the palette covers it.
-      palette.open();
+      openMap();
     }
   }
 
@@ -318,5 +331,5 @@ export function boot(root: HTMLElement) {
   // ---- start ---------------------------------------------------------------
   refreshReachable();
   applyRoute(route);
-  if (route.kind === 'space' && !still) showIntro(ui);
+  if (route.kind === 'space') showIntro(ui);
 }

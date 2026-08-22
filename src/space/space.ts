@@ -3,6 +3,7 @@ import { WARP_FRAG } from '../shaders/warp';
 import { SYSTEMS, type SystemNode } from '../core/data';
 import { THEMES } from '../core/theme';
 import { hashStr, mulberry32 } from '../core/rand';
+import { easeInOutCubic } from '../core/tween';
 
 // ---- motion constants ----------------------------------------------------
 const DRIFT = 0.8;          // u/s — near stars stream past in ~75s
@@ -78,7 +79,7 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
       return [0.6 + 0.36 * k, 0.75 + 0.195 * k, 1.0 - 0.095 * k];
     }
     const k = (t - 0.5) * 2;
-    return [0.96 - 0.0 * k, 0.945 - 0.245 * k, 0.905 - 0.505 * k];
+    return [0.96, 0.945 - 0.245 * k, 0.905 - 0.505 * k];
   };
 
   // Uniform-ish sphere shell, biased inward for depth density.
@@ -160,8 +161,7 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
   };
 }
 
-const POINT_VERT = `uniform float uTime;
-uniform float uPixelRatio;
+const POINT_VERT = `uniform float uPixelRatio;
 uniform float uOpacity;
 attribute float aSize;
 attribute vec3 aColor;
@@ -369,6 +369,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     } else {
       hoverLayer.classList.remove('is-visible');
     }
+    if (still) refreshOverlays();
     cb.onHover(node);
   }
 
@@ -407,7 +408,6 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   const FWD = new THREE.Vector3(0, 0, -1);
   const qTmp = new THREE.Quaternion();
   const vTmp = new THREE.Vector3();
-  const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   let steerX = 0, steerY = 0; // normalised cursor position — sets the pan rates
   let lookFrozen = false; // during slerp pans only — hover never freezes
   // Roll cancellation state — hybrid reference.
@@ -445,7 +445,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
 
   const onClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement | null;
-    (window as unknown as Record<string, unknown>).__lastClick = { x: e.clientX, y: e.clientY, t: t?.tagName ?? null, jumping, hovered: hoveredId };
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lastClick = { x: e.clientX, y: e.clientY, t: t?.tagName ?? null, jumping, hovered: hoveredId };
     if (t && t.closest('button, a, input, [data-action], .palette')) return;
     if (jumping) return;
     const id = hitTest(e.clientX, e.clientY);
@@ -459,6 +459,42 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerleave', onLeave);
   window.addEventListener('click', onClick);
+
+  /** Position the DOM markers and the hover ring for the current camera.
+   *  Called every frame, and once under reduced motion (where the loop never
+   *  runs) so the navigation affordances are still visible. */
+  function refreshOverlays() {
+    for (const [id, el] of markers) {
+      const e = sprites.get(id);
+      const reach = reachable.has(id);
+      if (!e || systemsAlpha < 0.02 || !reach || !project(id, screenPos)) {
+        el.style.opacity = '0';
+        continue;
+      }
+      const rpx = Math.max(14, e.node.size * 0.5 * window.innerHeight);
+      el.style.left = screenPos.x + 'px';
+      el.style.top = screenPos.y + 'px';
+      el.style.width = rpx * 2.6 + 'px';
+      el.style.height = rpx * 2.6 + 'px';
+      el.style.opacity = String(
+        (id === hoveredId ? 0 : 0.4) * systemsAlpha * (jumping ? 0 : 1)
+      );
+    }
+    if (hoveredId) {
+      const e = sprites.get(hoveredId);
+      if (e && project(hoveredId, screenPos)) {
+        const center = e.sprite.position.clone().project(camera);
+        const edge = e.sprite.position.clone().add(new THREE.Vector3(e.baseScale / 2, 0, 0)).project(camera);
+        const rpx = Math.max(30, Math.hypot((edge.x - center.x) * window.innerWidth / 2, (edge.y - center.y) * window.innerHeight / 2) * 1.75);
+        hoverLayer.style.left = screenPos.x + 'px';
+        hoverLayer.style.top = screenPos.y + 'px';
+        hoverLayer.style.setProperty('--r', rpx + 'px');
+        hoverLayer.classList.add('is-placed');
+      } else {
+        hoverLayer.classList.remove('is-placed');
+      }
+    }
+  }
 
   // ---- pan (jump alignment) -----------------------------------------------
   let panning = false;
@@ -483,7 +519,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     const step = () => {
       if (disposed) return;
       const p = Math.min(1, (performance.now() - t0) / durMs);
-      camera.quaternion.copy(startQ).slerp(targetQ, easeInOut(p));
+      camera.quaternion.copy(startQ).slerp(targetQ, easeInOutCubic(p));
       if (p < 1) {
         raf2 = requestAnimationFrame(step);
       } else {
@@ -618,15 +654,27 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       }
       // Align the camera's up to the reference, rate-limited so even a
       // large correction after a jump-pan is a gentle rotation.
-      rightV.copy(viewDir).cross(refUp).normalize();
-      upV.copy(rightV).cross(viewDir).normalize();
-      basisM.makeBasis(rightV, upV, viewDir.clone().negate());
-      qNoRoll.setFromRotationMatrix(basisM);
-      const corrAng = camera.quaternion.angleTo(qNoRoll);
-      const corrStep = Math.min(1 - Math.exp(-dt * ROLL_CORRECT), (REF_RATE * dt) / Math.max(corrAng, 1e-6));
-      camera.quaternion.slerp(qNoRoll, corrStep);
-      camera.quaternion.normalize();
-      upPrev.copy(upV);
+      rightV.copy(viewDir).cross(refUp);
+      // Guard: if the reference went (near-)parallel to the view — possible
+      // right after a fast slerp pan — the basis is degenerate and the cross
+      // is zero; normalizing it would produce NaN and poison every quaternion.
+      // Skip the correction for that frame and let the reference re-settle.
+      if (rightV.lengthSq() < 1e-8) {
+        camera.quaternion.normalize();
+        upPrev.copy(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion));
+        upPrev.addScaledVector(viewDir, -upPrev.dot(viewDir));
+        upPrev.normalize();
+      } else {
+        rightV.normalize();
+        upV.copy(rightV).cross(viewDir).normalize();
+        basisM.makeBasis(rightV, upV, viewDir.clone().negate());
+        qNoRoll.setFromRotationMatrix(basisM);
+        const corrAng = camera.quaternion.angleTo(qNoRoll);
+        const corrStep = Math.min(1 - Math.exp(-dt * ROLL_CORRECT), (REF_RATE * dt) / Math.max(corrAng, 1e-6));
+        camera.quaternion.slerp(qNoRoll, corrStep);
+        camera.quaternion.normalize();
+        upPrev.copy(upV);
+      }
     }
 
     // Warp crossfade: the quad fades in as speed rises; the 3D field recedes.
@@ -653,41 +701,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       e.sprite.scale.setScalar(e.baseScale * pulse);
     }
 
-    // Persistent markers follow their systems; the hovered one steps aside
-    // for the jump ring.
-    for (const [id, el] of markers) {
-      const e = sprites.get(id);
-      const reach = reachable.has(id);
-      if (!e || systemsAlpha < 0.02 || !reach || !project(id, screenPos)) {
-        el.style.opacity = '0';
-        continue;
-      }
-      const rpx = Math.max(14, e.node.size * 0.5 * window.innerHeight);
-      el.style.left = screenPos.x + 'px';
-      el.style.top = screenPos.y + 'px';
-      el.style.width = rpx * 2.6 + 'px';
-      el.style.height = rpx * 2.6 + 'px';
-      el.style.opacity = String(
-        (id === hoveredId ? 0 : 0.4) * systemsAlpha * (jumping ? 0 : 1)
-      );
-    }
-
-    // Hover overlay follows its target, sized to the system's angular size.
-    if (hoveredId) {
-      const e = sprites.get(hoveredId);
-      if (e && project(hoveredId, screenPos)) {
-        // Screen radius of the sprite (world scale -> px).
-        const center = e.sprite.position.clone().project(camera);
-        const edge = e.sprite.position.clone().add(new THREE.Vector3(e.baseScale / 2, 0, 0)).project(camera);
-        const rpx = Math.max(30, Math.hypot((edge.x - center.x) * window.innerWidth / 2, (edge.y - center.y) * window.innerHeight / 2) * 1.75);
-        hoverLayer.style.left = screenPos.x + 'px';
-        hoverLayer.style.top = screenPos.y + 'px';
-        hoverLayer.style.setProperty('--r', rpx + 'px');
-        hoverLayer.classList.add('is-placed');
-      } else {
-        hoverLayer.classList.remove('is-placed');
-      }
-    }
+    refreshOverlays();
 
     renderer.render(scene, camera);
 
@@ -722,11 +736,12 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     return visible && onScreen && !disposed && !paused;
   }
 
-  document.addEventListener('visibilitychange', () => {
+  const onVisibility = () => {
     visible = !document.hidden;
     last = performance.now();
     sync();
-  });
+  };
+  document.addEventListener('visibilitychange', onVisibility);
   const io = new IntersectionObserver(([e]) => {
     onScreen = !!e?.isIntersecting;
     last = performance.now();
@@ -750,6 +765,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     warpUniforms.uSpeed.value = 0;
     warpUniforms.uOpacity.value = 0;
     renderer.render(scene, camera);
+    refreshOverlays();
   }
 
   if (still) {
@@ -768,6 +784,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     setSystemsAlpha(a, grow = 1) {
       systemsAlpha = a;
       systemsGrow = grow;
+      if (still) refreshOverlays();
     },
     panToSystem,
     focusOn,
@@ -818,10 +835,12 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     },
     setReachable(ids: Iterable<string>) {
       reachable = new Set(ids);
+      if (still) refreshOverlays();
     },
     setPaused(p: boolean) {
       paused = p;
       if (p) setHover(null); // no ring over pages or overlays
+      if (still) refreshOverlays();
       sync();
     },
     dispose() {
@@ -830,6 +849,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       cancelAnimationFrame(raf2);
       io.disconnect();
       ro.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('click', onClick);

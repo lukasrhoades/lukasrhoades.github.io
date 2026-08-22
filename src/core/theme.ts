@@ -77,7 +77,3 @@ export function ridgePaths(slug: string, seedSalt = 'ridges'): [string, string, 
   return [paths[0]!, paths[1]!, paths[2]!];
 }
 
-/** Mild deterministic hue drift for child nodes of a themed section. */
-export function themeFor(node: { theme: ThemeKey; id: string }): Theme {
-  return THEMES[node.theme];
-}

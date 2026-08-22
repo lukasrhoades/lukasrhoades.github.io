@@ -50,7 +50,7 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     <div class="page__scrim" aria-hidden="true"></div>
     <article class="page__article">
       <header class="page__head">
-        <p class="label page__eyebrow">${TYPE_LABEL[node.type]} · ${node.id.toUpperCase()} · SECTOR ${node.pos[2].toFixed(0)}</p>
+        <p class="label page__eyebrow">${TYPE_LABEL[node.type]} · ${node.id.toUpperCase()} · SECTOR ${Math.abs(node.pos[2]).toFixed(0)}</p>
         <h1 class="page__title">${node.name}</h1>
         <p class="page__summary">${node.summary}</p>
       </header>

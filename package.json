@@ -6,9 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",
-    "preview": "vite preview",
-    "graph:build": "node scripts/graph-build.mjs",
-    "graph:query": "node scripts/graph-query.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "three": "^0.172.0"

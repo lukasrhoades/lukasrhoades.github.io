@@ -3,5 +3,6 @@ dist/
 *.local
 .DS_Store
 data/graph.db
+.git-commit-msg.txt
 .pw-browsers/
 shots/
