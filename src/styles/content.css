@@ -253,3 +253,21 @@
   color: color-mix(in srgb, var(--text-c) 70%, transparent);
   margin-top: 0.2rem;
 }
+
+/* Subject topics, straight from the graph (about-edges). */
+.page__topics {
+  margin: -0.5rem 0 var(--s-5);
+  color: var(--c-mist);
+}
+
+.topic-chip {
+  display: inline-block;
+  border: 1px solid var(--c-line-soft);
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  margin-right: 0.4rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  opacity: 0.85;
+}

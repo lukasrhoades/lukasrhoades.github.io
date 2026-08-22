@@ -80,6 +80,7 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
         <p class="label page__eyebrow">${TYPE_LABEL[node.type]} · ${node.id.toUpperCase()} · SECTOR ${Math.abs(node.pos[2]).toFixed(0)}</p>
         <h1 class="page__title">${node.name}</h1>
         <p class="page__summary">${node.summary}</p>
+        ${node.topics && node.topics.length ? `<p class="page__topics label">${node.topics.map((t) => `<span class="topic-chip">${t}</span>`).join(' ')}</p>` : ''}
       </header>
       <div class="page__body">${body}</div>
       ${childList}
