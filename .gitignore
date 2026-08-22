@@ -1,17 +1,17 @@
-# build output
-dist/
-.astro/
-
-# dependencies
 node_modules/
-
-# environment
-.env
-.env.production
-
-# macOS
+dist/
+*.local
 .DS_Store
-
-# logs
-*.log
-npm-debug.log*
+data/graph.db
+.git-commit-msg.txt
+.pw-browsers/
+shots/
+baseline-shots/
+after-shots/
+nebula-shots/
+reverted-shots/
+space-shots/
+field-shots/
+field2-shots/
+preneb-shots/
+test-vault/

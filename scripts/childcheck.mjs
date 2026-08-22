@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto('http://localhost:5173/projects', { waitUntil: 'networkidle' });
+await page.waitForTimeout(700);
+const projects = await page.evaluate(() => [...document.querySelectorAll('.child-list a')].map((a) => a.textContent.trim().slice(0, 60)));
+await page.goto('http://localhost:5173/writing', { waitUntil: 'networkidle' });
+await page.waitForTimeout(700);
+const writing = await page.evaluate(() => [...document.querySelectorAll('.child-list a')].map((a) => a.textContent.trim().slice(0, 60)));
+console.log('PROJECTS children:', JSON.stringify(projects));
+console.log('WRITING children:', JSON.stringify(writing));
+await browser.close();

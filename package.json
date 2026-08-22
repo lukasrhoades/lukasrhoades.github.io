@@ -1,0 +1,30 @@
+{
+  "name": "lukasrhoades.github.io",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run graph:build && tsc --noEmit && vite build && node scripts/postbuild.mjs",
+    "preview": "vite preview",
+    "graph:build": "node --disable-warning=ExperimentalWarning scripts/graph-build.mjs",
+    "graph:query": "node --disable-warning=ExperimentalWarning scripts/graph-query.mjs",
+    "content:seed": "node scripts/content-seed.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/jost": "^5.2.5",
+    "@fontsource/ibm-plex-mono": "^5.2.5",
+    "@fontsource/spectral": "^5.2.5",
+    "@types/js-yaml": "^4.0.9",
+    "@types/three": "^0.172.0",
+    "js-yaml": "^5.3.0",
+    "marked": "^18.0.10",
+    "playwright": "^1.62.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
