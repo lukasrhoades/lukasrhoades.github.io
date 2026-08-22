@@ -7,6 +7,7 @@ import { createHud } from './ui/hud';
 import { createPalette } from './ui/palette';
 import { createMap } from './ui/map';
 import { showIntro } from './ui/intro';
+import { showTitleIntro, shouldPlayTitleIntro } from './ui/title-intro';
 
 const BOOST_MS = 650; // coast -> lightspeed
 const CRUISE_MS = 1150; // at speed
@@ -332,5 +333,11 @@ export function boot(root: HTMLElement) {
   // ---- start ---------------------------------------------------------------
   refreshReachable();
   applyRoute(route);
-  if (route.kind === 'space') showIntro(ui);
+  if (route.kind === 'space') {
+    if (shouldPlayTitleIntro()) {
+      showTitleIntro(ui, { reducedMotion: still, onDone: () => showIntro(ui) });
+    } else {
+      showIntro(ui);
+    }
+  }
 }

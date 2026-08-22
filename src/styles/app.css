@@ -278,6 +278,65 @@ body.is-hovering #space-canvas {
   color: var(--c-dust);
 }
 
+/* ---- title-card intro (cold open) ---------------------------------------- */
+.title-crawl {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  perspective: 400px;
+  pointer-events: none;
+}
+
+.title-crawl p {
+  grid-area: 1 / 1;
+  margin: 0;
+  opacity: 0;
+  transition:
+    opacity 0.6s ease,
+    transform 1.4s ease;
+}
+
+.title-crawl .is-live {
+  opacity: 1;
+}
+
+/* recede-into-stars: the outgoing beat drifts back and fades */
+.title-crawl p:not(.is-live) {
+  transform: translateZ(-120px) scale(0.82);
+}
+
+.crawl__line {
+  font-family: var(--f-serif, 'Spectral', serif);
+  font-size: clamp(1.15rem, 2.6vw, 1.7rem);
+  color: var(--c-fog);
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 24px rgba(0, 0, 0, 0.9);
+}
+
+.crawl__name {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-size: clamp(1.8rem, 5vw, 3.2rem);
+  letter-spacing: 0.28em;
+  text-indent: 0.28em; /* optically recenter tracked caps */
+  color: var(--c-bone);
+  text-transform: uppercase;
+}
+
+.title-crawl.is-still .crawl__line {
+  display: none;
+}
+
+.title-crawl.is-out {
+  transition: opacity 0.9s ease;
+}
+
+.title-crawl.is-out p {
+  opacity: 0;
+}
+
 /* ---- intro box ---------------------------------------------------------- */
 .intro {
   position: fixed;
