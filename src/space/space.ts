@@ -278,33 +278,96 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- nebulas: soft coloured dust to give the void texture ---------------
-  const nebRnd = mulberry32(hashStr('nebula-seed'));
-  const nebulaTex = makeNebulaTexture();
-  const NEBULAS = lowPower ? 3 : 6;
-  const nebCols = ['#3d5a8a', '#8a5a3d', '#5a3d8a', '#3d7a6a', '#7a6a3d', '#8a3d4a'];
-  for (let i = 0; i < NEBULAS; i++) {
-    const u = nebRnd(), v = nebRnd();
-    const theta = 2 * Math.PI * u;
-    const phi = Math.acos(2 * v - 1);
-    const r = 90 + 130 * nebRnd();
-    const mat = new THREE.SpriteMaterial({
-      map: nebulaTex,
-      color: new THREE.Color(nebCols[i % nebCols.length]!),
+  // ---- nebulas: volumetric-looking clouds of overlapping lobes ------------
+  // Several rich systems, each built from many tinted additive lobes plus a
+  // dark dust lane in front (silhouette) and a faint haze behind. Billboards
+  // at 3D positions, so they parallax correctly as you move. The clouds are
+  // seeded domain-warped fBm, generated once.
+  const nebRnd = mulberry32(hashStr('nebula-v2'));
+  const cloudTexA = makeNebulaTexture(hashStr('cloud-a'), 'wispy');
+  const cloudTexB = makeNebulaTexture(hashStr('cloud-b'), 'knot');
+  const dustTex = makeNebulaTexture(hashStr('dust-a'), 'filament');
+
+  interface Sys {
+    pos: [number, number, number];
+    palette: string[];
+    scale: number;
+    lobes: number;
+    dust: number;
+    op: number;
+  }
+  const NEB_SYS: Sys[] = [
+    { pos: [-10, 5, -118], palette: ['#e06aa8', '#7ae0c0', '#5f8ae0', '#e0a0d0'], scale: 95, lobes: 18, dust: 5, op: 0.26 },
+    { pos: [16, -4, -150], palette: ['#5f8ae0', '#8ad8ff', '#9fb6e8', '#c0e0ff'], scale: 74, lobes: 13, dust: 3, op: 0.22 },
+    { pos: [1, 9, -92], palette: ['#e0a06a', '#e07a8a', '#d0c090', '#e0b0a0'], scale: 62, lobes: 10, dust: 4, op: 0.24 },
+  ];
+  for (let si = 0; si < NEB_SYS.length; si++) {
+    const sys = NEB_SYS[si]!;
+    const cx = sys.pos[0], cy = sys.pos[1], cz = sys.pos[2];
+    if (lowPower && si > 0) break;
+
+    // Faint haze behind: a large, very soft glow giving the region colour.
+    const haze = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: cloudTexB,
+      color: new THREE.Color(sys.palette[0]!),
       transparent: true,
-      opacity: 0.05 + 0.04 * nebRnd(),
+      opacity: 0.05,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: false,
-    });
-    const spr = new THREE.Sprite(mat);
-    spr.position.set(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-    spr.scale.setScalar(40 + 60 * nebRnd());
-    scene.add(spr);
+    }));
+    haze.position.set(cx, cy, cz);
+    haze.scale.setScalar(sys.scale * 1.9);
+    haze.renderOrder = -2;
+    scene.add(haze);
+
+    // Bright emission lobes: many overlapping soft clouds, varied tint + size.
+    for (let i = 0; i < sys.lobes; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: i % 2 ? cloudTexA : cloudTexB,
+        color: new THREE.Color(sys.palette[i % sys.palette.length]!),
+        transparent: true,
+        opacity: sys.op * (0.5 + 0.7 * nebRnd()),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      const ox = nebRnd(), oy = nebRnd(), oz = nebRnd();
+      sp.position.set(
+        cx + (ox - 0.5) * 2 * sys.scale * 0.45,
+        cy + (oy - 0.5) * 2 * sys.scale * 0.4,
+        cz + (oz - 0.5) * 2 * sys.scale * 0.45
+      );
+      const sc = sys.scale * (0.35 + nebRnd() * 0.8);
+      sp.scale.setScalar(sc);
+      sp.material.rotation = nebRnd() * Math.PI * 2;
+      sp.renderOrder = 0;
+      scene.add(sp);
+    }
+
+    // Dust lane in front: dark, normal-blended clouds that silhouette the glow.
+    for (let i = 0; i < sys.dust; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: dustTex,
+        color: new THREE.Color('#1a1210'), // near-black dust
+        transparent: true,
+        opacity: 0.35 + 0.3 * nebRnd(),
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(
+        cx + (nebRnd() - 0.5) * sys.scale * 0.7,
+        cy + (nebRnd() - 0.5) * sys.scale * 0.7,
+        cz + sys.scale * (0.3 + nebRnd() * 0.4) // pulled toward the camera
+      );
+      sp.scale.setScalar(sys.scale * (0.5 + nebRnd() * 0.6));
+      sp.material.rotation = nebRnd() * Math.PI * 2;
+      sp.renderOrder = 1;
+      scene.add(sp);
+    }
   }
   const glowTex = makeGlowTexture();
   const sprites = new Map<string, { node: SystemNode; sprite: THREE.Sprite; phase: number; baseScale: number }>();
@@ -869,23 +932,78 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   };
 }
 
-function makeNebulaTexture(): THREE.Texture {
+// Procedural cloud texture via seeded domain-warped value-noise fBm. Kind
+// shapes the cloud: 'wispy' (broad streaky), 'knot' (dense bulge), 'filament'
+// (thin dark lanes). White RGB + alpha, so a SpriteMaterial colour tints it,
+// and alpha drives both additive glow and normal-blend dust density.
+function makeNebulaTexture(seed: number, kind: 'wispy' | 'knot' | 'filament'): THREE.Texture {
+  const size = 176;
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = size;
   const ctx = c.getContext('2d')!;
-  // Irregular cloud: several overlapping soft blobs.
-  const rnd = mulberry32(4242);
-  for (let i = 0; i < 14; i++) {
-    const x = 64 + rnd() * 128;
-    const y = 64 + rnd() * 128;
-    const r = 30 + rnd() * 90;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,0.16)');
-    g.addColorStop(0.6, 'rgba(255,255,255,0.05)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
+  const img = ctx.createImageData(size, size);
+  const rnd = mulberry32(seed);
+
+  const G = 7;
+  const grid = new Float32Array((G + 1) * (G + 1));
+  for (let i = 0; i < grid.length; i++) grid[i] = rnd();
+  const noise = (u: number, v: number) => {
+    u = ((u % 1) + 1) % 1;
+    v = ((v % 1) + 1) % 1;
+    const x0 = Math.floor(u * G);
+    const y0 = Math.floor(v * G);
+    const fx = u * G - x0;
+    const fy = v * G - y0;
+    const s = (a: number, b: number) => grid[(y0 + b) * (G + 1) + (x0 + a)];
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    return (s(0, 0) * (1 - ux) + s(1, 0) * ux) * (1 - uy) + (s(0, 1) * (1 - ux) + s(1, 1) * ux) * uy;
+  };
+  const fbm = (x: number, y: number) => {
+    let v = 0;
+    let amp = 0.5;
+    let fx = x;
+    let fy = y;
+    for (let o = 0; o < 4; o++) {
+      v += amp * noise(fx, fy);
+      amp *= 0.5;
+      fx *= 2.07;
+      fy *= 2.07;
+    }
+    return v;
+  };
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const ny = y / size;
+      // Domain warp -> organic wispy structure.
+      const w1 = fbm(nx * 3 + 7.3, ny * 3 + 1.2);
+      const w2 = fbm(nx * 3 - 4.2, ny * 3 + 5.6);
+      const qx = nx + 0.27 * w1;
+      const qy = ny + 0.27 * w2;
+      const cloud = fbm(qx * 2.3 + seed, qy * 2.3 + seed);
+      let a: number;
+      if (kind === 'knot') a = smooth(0.42, 0.62, cloud);
+      else if (kind === 'wispy') a = smooth(0.34, 0.72, cloud) * (0.6 + 0.4 * Math.sin(nx * 9 + seed));
+      else a = smooth(0.2, 0.85, cloud) * Math.pow(fbm(nx * 0.7, ny * 0.7), 1.6);
+      // Radial fade so the tile doesn't show hard edges.
+      const dx = nx - 0.5;
+      const dy = ny - 0.5;
+      const rr = Math.hypot(dx, dy) * 2;
+      a *= smooth(1.05, 0.35, rr);
+      const i = (y * size + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 255;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = Math.floor(Math.min(1, a * 1.1) * 255);
+    }
   }
+  ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;

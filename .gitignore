@@ -8,3 +8,6 @@ data/graph.db
 shots/
 baseline-shots/
 after-shots/
+nebula-shots/
+reverted-shots/
+space-shots/
