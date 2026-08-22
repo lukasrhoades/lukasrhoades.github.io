@@ -19,13 +19,13 @@ cd "$SRC"
 emcc vin.c \
   -O2 \
   -o "$OUT/vin.js" \
-  -sASYNCIFY \
+  -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 \
   -sEXIT_RUNTIME=0 \
   -sFORCE_FILESYSTEM=1 \
   -sMODULARIZE=1 \
   -sEXPORT_NAME=createVinModule \
-  -sEXPORTED_RUNTIME_METHODS=Asyncify,TTY,FS \
-  --preload-file demo.c@/demo.c
+  -sEXPORTED_RUNTIME_METHODS=Asyncify,TTY,FS,callMain \
+  --embed-file demo.c@/demo.c
 
 echo "wasm artifacts written to $OUT:"
 ls -la "$OUT"

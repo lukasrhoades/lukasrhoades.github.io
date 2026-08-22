@@ -149,7 +149,9 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       .then((factory) =>
         factory({
           locateFile: (path: string) => `${WASM_BASE}${path}`,
-          arguments: ['./vin', 'demo.c'],
+          // NB: Emscripten's callMain prepends the program name as argv[0],
+          // so the first entry here IS the file vin opens.
+          arguments: ['demo.c'],
           // Keep Emscripten's default /dev/tty devices (so termios +
           // TIOCGWINSZ ioctls work) and just swap the byte-level
           // input/output handlers.
