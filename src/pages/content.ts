@@ -99,6 +99,20 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     });
   });
 
+  // Vin page: mount the live WebAssembly editor demo below the body copy.
+  if (node.id === 'vin') {
+    const demoMount = document.createElement('div');
+    demoMount.className = 'vin-demo-mount';
+    root.querySelector('.page__body')?.after(demoMount);
+    import('../vin/vin-demo')
+      .then((m) => m.mountVinDemo(demoMount))
+      .catch((err) => {
+        console.error('vin demo failed to load', err);
+        demoMount.innerHTML =
+          '<p class="label">The live editor demo could not be loaded.</p>';
+      });
+  }
+
   return root;
 }
 
