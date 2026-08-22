@@ -74,94 +74,84 @@ function generateStarfield(seed: number, lowPower: boolean): StarField {
   const color: number[] = [];
   const phase: number[] = [];
 
-  // The galactic plane is tilted ~55deg off the camera axis, so the band
-  // sweeps across the sky and is visible from the default view.
-  const TILT = 0.96;
-  const caT = Math.cos(TILT), saT = Math.sin(TILT);
-  const CORE_AZ = 0.6; // in-plane azimuth of the galactic core
-
-  // Realistic main-sequence palette. Blue and white dominate the bright end;
-  // only a few red/orange giants. (Normalised RGB, kept sub-white so additive
-  // points glow rather than saturate.)
-  const types = [
-    { c: [0.60, 0.72, 1.0], w: 0.20 }, // blue B
-    { c: [0.90, 0.92, 0.96], w: 0.30 }, // white A
-    { c: [1.0, 0.92, 0.76], w: 0.25 }, // yellow G
-    { c: [1.0, 0.78, 0.56], w: 0.15 }, // orange K
-    { c: [1.0, 0.62, 0.42], w: 0.10 }, // red M
-  ];
-  const pickColor = (): [number, number, number] => {
-    let u = rnd();
-    let acc = 0;
-    for (const t of types) {
-      acc += t.w;
-      if (u <= acc) return t.c as [number, number, number];
+  // Temperature ramp: cold blue-white, bone, warm amber.
+  const temp = (t: number): [number, number, number] => {
+    if (t < 0.5) {
+      const k = t * 2;
+      return [0.6 + 0.36 * k, 0.75 + 0.195 * k, 1.0 - 0.095 * k];
     }
-    return types[1]!.c as [number, number, number];
+    const k = (t - 0.5) * 2;
+    return [0.96, 0.945 - 0.245 * k, 0.905 - 0.505 * k];
   };
-  const gauss = () => rnd() + rnd() + rnd() - 1.5;
 
-  // ~72% in the galactic disk, ~28% sparse halo (off-plane sky is nearly empty).
-  const N = lowPower ? 7000 : 15000;
-  for (let i = 0; i < N; i++) {
-    const u = rnd();
-    let x: number, y: number, z: number;
-    let col: [number, number, number];
-    let bright: number;
-    if (u < 0.72) {
-      // Disk star: azimuth in the plane, radius biased inward, thin height.
-      const a = rnd() * Math.PI * 2;
-      const r = 26 + 205 * Math.pow(rnd(), 1.55);
-      const h = gauss() * 6.5;
-      const px = Math.cos(a) * r;
-      const pz = Math.sin(a) * r;
-      // Tilt the plane about the X axis.
-      x = px;
-      y = h * caT - pz * saT;
-      z = h * saT + pz * caT;
-      // Galactic core: denser, warmer and brighter toward CORE_AZ.
-      const daz = Math.atan2(Math.sin(a - CORE_AZ), Math.cos(a - CORE_AZ));
-      const core = Math.exp(-daz * daz * 2.6);
-      if (core > 0.4) {
-        col = [1.0, 0.85, 0.6]; // warm bulge
-      } else {
-        col = pickColor();
-      }
-      bright = 0.32 + 0.45 * rnd() + core * 0.55;
-    } else {
-      // Halo: sparse, faint sphere — realistic empty sky off the plane.
-      const th = 2 * Math.PI * rnd();
-      const ph = Math.acos(2 * rnd() - 1);
-      const r = 34 + 220 * rnd();
-      x = r * Math.sin(ph) * Math.cos(th);
-      y = r * Math.cos(ph);
-      z = r * Math.sin(ph) * Math.sin(th);
-      col = rnd() < 0.6 ? [0.80, 0.86, 0.97] : [0.88, 0.88, 0.91];
-      bright = 0.22 + 0.3 * rnd(); // very faint
+  // Uniform-ish sphere shell, biased inward for depth density.
+  const N_BG = lowPower ? 4600 : 11000;
+  for (let i = 0; i < N_BG; i++) {
+    const u = rnd(), v = rnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = 36 + 200 * rnd() * rnd();
+    let x = r * Math.sin(phi) * Math.cos(theta);
+    let y = r * Math.cos(phi);
+    let z = r * Math.sin(phi) * Math.sin(theta);
+    // A faint tilted galactic band: a minority of stars, gaussian around a
+    // plane rotated ~55deg off the camera axis — a dust lane, not a belt.
+    if (rnd() < 0.16) {
+      const g = (rnd() + rnd() + rnd() - 1.5) * 6;
+      const tilt = 0.96; // ~55deg
+      const ca = Math.cos(tilt), sa = Math.sin(tilt);
+      const y2 = g * ca - z * sa;
+      z = g * sa + z * ca;
+      y = y2;
+      const warm = 0.55 + 0.3 * rnd();
+      const c = temp(warm);
+      const b = (0.28 + 0.3 * rnd()) * (0.5 + 0.5 * rnd());
+      color.push(c[0] * b, c[1] * b, c[2] * b);
+      size.push((0.9 + 1.9 * rnd()) * 0.8);
+      phase.push(rnd());
+      pos.push(x, y, z);
+      continue;
     }
-    // Magnitude distribution: strongly faint-heavy, rare bright.
-    const s = 0.7 + 4.6 * Math.pow(rnd(), 3.2);
-    color.push(col[0] * bright, col[1] * bright, col[2] * bright);
-    size.push(s);
-    phase.push(rnd());
     pos.push(x, y, z);
+    const t = 0.08 + 0.84 * rnd();
+    const c = temp(t);
+    const b = 0.5 + 0.5 * rnd();
+    color.push(c[0] * b, c[1] * b, c[2] * b);
+    size.push(1.2 + 3.4 * rnd() * rnd());
+    phase.push(rnd());
   }
 
-  // A handful of notable bright stars (the ones your eye latches onto).
-  const N_HERO = lowPower ? 8 : 18;
-  for (let i = 0; i < N_HERO; i++) {
-    const a = rnd() * Math.PI * 2;
-    const r = 46 + 150 * rnd();
-    const h = gauss() * 4;
-    const px = Math.cos(a) * r;
-    const pz = Math.sin(a) * r;
-    const daz = Math.atan2(Math.sin(a - CORE_AZ), Math.cos(a - CORE_AZ));
-    const core = Math.exp(-daz * daz * 1.4);
-    const c = core > 0.4 ? [1.0, 0.86, 0.6] : pickColor();
+  // Star clusters: sparse formations you can fly past.
+  const N_CL = lowPower ? 4 : 6;
+  for (let c = 0; c < N_CL; c++) {
+    const u = rnd(), v = rnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const rc = 70 + 90 * rnd();
+    const cx = rc * Math.sin(phi) * Math.cos(theta);
+    const cy = rc * Math.cos(phi);
+    const cz = rc * Math.sin(phi) * Math.sin(theta);
+    const members = Math.floor(30 + rnd() * 40);
+    const warm = rnd() < 0.4;
+    for (let m = 0; m < members; m++) {
+      const gx = rnd() + rnd() + rnd() - 1.5; // independent gaussians per axis
+      const gy = rnd() + rnd() + rnd() - 1.5;
+      const gz = rnd() + rnd() + rnd() - 1.5;
+      const spread = 6 + 10 * rnd();
+      pos.push(cx + gx * spread, cy + gy * spread * 0.8, cz + gz * spread);
+      const t = warm ? 0.35 + 0.5 * rnd() : 0.5 + 0.45 * rnd();
+      const c = temp(t);
+      const b = 0.65 + 0.35 * rnd();
+      color.push(c[0] * b, c[1] * b, c[2] * b);
+      size.push(1.8 + 3.2 * rnd() * rnd());
+      phase.push(rnd());
+    }
+    // One bright member per cluster.
+    pos.push(cx, cy, cz);
+    const c = temp(warm ? 0.3 : 0.55);
     color.push(c[0], c[1], c[2]);
-    size.push(5 + 3.2 * rnd());
+    size.push(5.2 + 3.2 * rnd());
     phase.push(rnd());
-    pos.push(px, h * caT - pz * saT, h * saT + pz * caT);
   }
 
   return {
@@ -288,41 +278,32 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- nebulas: dust and emission along the galactic plane ---------------
+  // ---- nebulas: soft coloured dust to give the void texture ---------------
   const nebRnd = mulberry32(hashStr('nebula-seed'));
   const nebulaTex = makeNebulaTexture();
-  const TILTN = 0.96;
-  const caN = Math.cos(TILTN), saN = Math.sin(TILTN);
-  // [tint, azimuth spread, radius, size, opacity] — a mix of warm dust, a
-  // magenta star-forming region, a blue reflection nebula, and a dark rift.
-  const nebSpec = [
-    { c: '#8a6a46', az: 0.9, r: 120, size: 90, op: 0.05 }, // warm dust along the band
-    { c: '#7a4a5e', az: 2.1, r: 90, size: 70, op: 0.055 }, // magenta emission
-    { c: '#46608a', az: 4.0, r: 140, size: 80, op: 0.045 }, // blue reflection
-    { c: '#6a5a44', az: 5.3, r: 100, size: 110, op: 0.05 }, // dark-ish dust
-    { c: '#8a6a46', az: 0.6, r: 70, size: 120, op: 0.07 }, // core glow
-    { c: '#5a5a5e', az: 3.1, r: 160, size: 60, op: 0.04 }, // faint distant dust
-  ];
-  for (let i = 0; i < nebSpec.length; i++) {
-    const n = nebSpec[i]!;
-    if (lowPower && i > 2) continue;
-    const a = n.az + (nebRnd() - 0.5) * 0.6;
-    const r = n.r * (1 + (nebRnd() - 0.5) * 0.2);
-    const h = (nebRnd() - 0.5) * 7;
-    const px = Math.cos(a) * r;
-    const pz = Math.sin(a) * r;
+  const NEBULAS = lowPower ? 3 : 6;
+  const nebCols = ['#3d5a8a', '#8a5a3d', '#5a3d8a', '#3d7a6a', '#7a6a3d', '#8a3d4a'];
+  for (let i = 0; i < NEBULAS; i++) {
+    const u = nebRnd(), v = nebRnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = 90 + 130 * nebRnd();
     const mat = new THREE.SpriteMaterial({
       map: nebulaTex,
-      color: new THREE.Color(n.c),
+      color: new THREE.Color(nebCols[i % nebCols.length]!),
       transparent: true,
-      opacity: n.op,
+      opacity: 0.05 + 0.04 * nebRnd(),
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: false,
     });
     const spr = new THREE.Sprite(mat);
-    spr.position.set(px, h * caN - pz * saN, h * saN + pz * caN);
-    spr.scale.setScalar(n.size);
+    spr.position.set(
+      r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+    spr.scale.setScalar(40 + 60 * nebRnd());
     scene.add(spr);
   }
   const glowTex = makeGlowTexture();
