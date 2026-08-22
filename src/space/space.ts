@@ -278,37 +278,45 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- deep-field nebulae: many small, distant, fixed clouds ---------------
-  // These behave like the stars, not like objects you approach: they sit far
-  // out on a large shell (well beyond the planets and the near star drift),
-  // so they never loom or get closer — a deep-sky backdrop of faint, colourful
-  // galaxies and nebulae in every direction. Each is a small cloud of a few
-  // overlapping tinted lobes, plus a brighter knot core; a few carry a thin
-  // dark dust veil. Deterministic, generated once.
-  const nebRnd = mulberry32(hashStr('deep-field-v1'));
+  // ---- deep-field nebulae: many small, distant, sky-fixed clouds -----------
+  // Each nebula is a small cluster of lobes placed at ONE point on a far
+  // shell (360-540 units — further out than the planets and the near star
+  // drift). No depth spread between lobes, so there is zero parallax between
+  // them: the cloud is fixed in the sky like a star — it never shifts,
+  // drifts, or swirls as you pan. A consistent cool-dominant palette with a
+  // few warm accents; most are small, some are notably larger.
+  const nebRnd = mulberry32(hashStr('deep-field-v2'));
   const cloudTexA = makeNebulaTexture(hashStr('cloud-a'), 'wispy');
   const cloudTexB = makeNebulaTexture(hashStr('cloud-b'), 'knot');
   const dustTex = makeNebulaTexture(hashStr('dust-a'), 'filament');
 
-  // A scope of galaxy/nebula hues — mostly cool, a few warm and magenta.
-  const FIELD_COLS = ['#5f86d8', '#6ab8d8', '#c06aa8', '#8a6ad8', '#c0a06a', '#7ad0b0', '#a878c8', '#d88a6a'];
+  // Consistent scheme: cool blues/cyans dominate; magenta and amber are the
+  // deliberate accents, kept muted.
+  const COOL = ['#5f86c8', '#6aa8d8', '#7ab4e0', '#5fc0c8'];
+  const ACCENTS = ['#c06aa8', '#c8a06a'];
+
+  const pickFieldColor = (): THREE.Color => {
+    const u = nebRnd();
+    if (u < 0.62) return new THREE.Color(COOL[Math.floor(nebRnd() * COOL.length)]!);
+    return new THREE.Color(ACCENTS[Math.floor(nebRnd() * ACCENTS.length)]!);
+  };
 
   const N_FIELD = lowPower ? 22 : 52;
   for (let i = 0; i < N_FIELD; i++) {
-    // Uniform direction on a far shell.
+    // Uniform direction on the far shell.
     const th = 2 * Math.PI * nebRnd();
     const ph = Math.acos(2 * nebRnd() - 1);
-    const r = 250 + 140 * nebRnd();
+    const r = 360 + 180 * nebRnd();
     const cx = r * Math.sin(ph) * Math.cos(th);
     const cy = r * Math.cos(ph);
     const cz = r * Math.sin(ph) * Math.sin(th);
-    const color = new THREE.Color(FIELD_COLS[i % FIELD_COLS.length]!);
-    // A few are the "notable" ones — larger and brighter.
-    const hero = nebRnd() < 0.16;
-    const base = hero ? 46 : 20 + 22 * nebRnd();
-    const op = hero ? 0.26 : 0.09 + 0.12 * nebRnd();
+    const color = pickFieldColor();
+    // A few are the "notable" ones — distinctly larger.
+    const hero = nebRnd() < 0.18;
+    const base = hero ? 72 + 26 * nebRnd() : 18 + 15 * nebRnd();
+    const op = hero ? 0.24 : 0.08 + 0.12 * nebRnd();
 
-    // Faint haze behind the cloud.
+    // Faint haze behind the cloud — same point, so nothing shifts.
     const haze = new THREE.Sprite(new THREE.SpriteMaterial({
       map: cloudTexB, color, transparent: true, opacity: op * 0.5,
       blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
@@ -318,7 +326,8 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     haze.renderOrder = -1;
     scene.add(haze);
 
-    // Small cluster of lobes around the centre.
+    // Lobes all share the nebula centre: no depth offsets, so the cloud is
+    // rigid in the sky. Different rotations/scales build the texture.
     const lobes = hero ? 6 : 3 + Math.floor(nebRnd() * 3);
     for (let l = 0; l < lobes; l++) {
       const mat = new THREE.SpriteMaterial({
@@ -327,18 +336,14 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
         blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
       });
       const sp = new THREE.Sprite(mat);
-      sp.position.set(
-        cx + (nebRnd() - 0.5) * base * 0.9,
-        cy + (nebRnd() - 0.5) * base * 0.9,
-        cz + (nebRnd() - 0.5) * base * 0.9
-      );
-      sp.scale.setScalar(base * (0.35 + nebRnd() * 0.5));
+      sp.position.set(cx, cy, cz);
+      sp.scale.setScalar(base * (0.35 + nebRnd() * 0.55));
       sp.material.rotation = nebRnd() * Math.PI * 2;
       sp.renderOrder = 0;
       scene.add(sp);
     }
 
-    // Occasional thin dark dust veil — depth against the glow.
+    // Occasional thin dark dust veil over the cloud face.
     if (nebRnd() < 0.35) {
       const mat = new THREE.SpriteMaterial({
         map: dustTex, color: new THREE.Color('#120d0c'), transparent: true,
@@ -346,11 +351,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
         depthWrite: false, depthTest: false,
       });
       const sp = new THREE.Sprite(mat);
-      sp.position.set(
-        cx + (nebRnd() - 0.5) * base * 0.7,
-        cy + (nebRnd() - 0.5) * base * 0.7,
-        cz + (nebRnd() - 0.5) * base * 0.7
-      );
+      sp.position.set(cx, cy, cz);
       sp.scale.setScalar(base * (0.45 + nebRnd() * 0.5));
       sp.material.rotation = nebRnd() * Math.PI * 2;
       sp.renderOrder = 1;
