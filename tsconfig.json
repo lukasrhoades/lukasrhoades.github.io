@@ -18,6 +18,8 @@
       "vite/client"
     ],
     "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
     "isolatedModules": true,
     "useDefineForClassFields": true
   },

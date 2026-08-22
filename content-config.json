@@ -1,0 +1,6 @@
+{
+  "vaultPath": "/Users/lukas/webby",
+  "publishFlag": "site",
+  "graphDb": "data/graph.db",
+  "generated": "src/generated/graph.json"
+}

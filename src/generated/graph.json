@@ -1,0 +1,189 @@
+{
+  "nodes": [
+    {
+      "id": "about",
+      "name": "About",
+      "slug": "/about",
+      "type": "section",
+      "summary": "Who is behind this, and what this site is for.",
+      "theme": "home",
+      "size": 0.03,
+      "keywords": [
+        "background",
+        "bio",
+        "colophon",
+        "contact",
+        "me"
+      ],
+      "related": [
+        "hub",
+        "resume",
+        "writing"
+      ],
+      "topics": []
+    },
+    {
+      "id": "advent-of-code",
+      "name": "Advent of Code 2025",
+      "slug": "/advent-of-code",
+      "type": "project",
+      "summary": "Twenty-five puzzles a year, in Racket.",
+      "theme": "forge",
+      "size": 0.02,
+      "keywords": [],
+      "related": [
+        "projects"
+      ],
+      "topics": [
+        "learning",
+        "puzzles",
+        "racket"
+      ]
+    },
+    {
+      "id": "example-note",
+      "name": "A Short Note",
+      "slug": "/writing/example-note",
+      "type": "note",
+      "summary": "A Substack-style short note — this is the pattern to copy.",
+      "theme": "dusk",
+      "size": 0.016,
+      "keywords": [],
+      "related": [
+        "vin",
+        "writing"
+      ],
+      "topics": [
+        "systems"
+      ]
+    },
+    {
+      "id": "hub",
+      "name": "Hub",
+      "slug": "/",
+      "type": "hub",
+      "summary": "The centre of the map. Every route passes through here.",
+      "theme": "hub",
+      "size": 0.042,
+      "keywords": [
+        "home",
+        "map",
+        "navigation",
+        "star map"
+      ],
+      "related": [
+        "about",
+        "projects",
+        "resume",
+        "writing"
+      ],
+      "topics": []
+    },
+    {
+      "id": "projects",
+      "name": "Projects",
+      "slug": "/projects",
+      "type": "section",
+      "summary": "Things built, and what building them taught.",
+      "theme": "forge",
+      "size": 0.032,
+      "keywords": [
+        "case studies",
+        "code",
+        "engineering",
+        "portfolio",
+        "work"
+      ],
+      "related": [
+        "advent-of-code",
+        "hub",
+        "sicp-learning",
+        "vin"
+      ],
+      "topics": []
+    },
+    {
+      "id": "resume",
+      "name": "Resume",
+      "slug": "/resume",
+      "type": "section",
+      "summary": "Education, experience, and the tools I reach for.",
+      "theme": "formal",
+      "size": 0.028,
+      "keywords": [
+        "cv",
+        "download",
+        "education",
+        "experience",
+        "hire",
+        "skills"
+      ],
+      "related": [
+        "about",
+        "hub"
+      ],
+      "topics": []
+    },
+    {
+      "id": "sicp-learning",
+      "name": "SICP, Worked",
+      "slug": "/sicp-learning",
+      "type": "project",
+      "summary": "Working through Structure and Interpretation of Computer Programs, in Racket.",
+      "theme": "forge",
+      "size": 0.02,
+      "keywords": [],
+      "related": [
+        "projects",
+        "vin"
+      ],
+      "topics": [
+        "learning",
+        "lisp",
+        "scheme"
+      ]
+    },
+    {
+      "id": "vin",
+      "name": "Vin",
+      "slug": "/vin",
+      "type": "project",
+      "summary": "A modal editor in C — a subset of vi, grown from kilo.",
+      "theme": "forge",
+      "size": 0.02,
+      "keywords": [],
+      "related": [
+        "example-note",
+        "projects",
+        "sicp-learning"
+      ],
+      "topics": [
+        "c",
+        "editors"
+      ]
+    },
+    {
+      "id": "writing",
+      "name": "Writing",
+      "slug": "/writing",
+      "type": "section",
+      "summary": "Essays and notes. They cluster by subject as they accumulate.",
+      "theme": "dusk",
+      "size": 0.032,
+      "keywords": [
+        "articles",
+        "blog",
+        "essays",
+        "notes",
+        "posts",
+        "research"
+      ],
+      "related": [
+        "about",
+        "example-note",
+        "hub"
+      ],
+      "topics": []
+    }
+  ]
+}

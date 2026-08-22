@@ -28,7 +28,7 @@ export function computeLayout(nodes: SystemNode[]): Map<string, MapPoint> {
     pts.set(s.id, { x: Math.cos(base), y: Math.sin(base), depth: 0.8 + rnd() * 0.7 });
   });
 
-  const children = nodes.filter((n) => n.type === 'essay' || n.type === 'project');
+  const children = nodes.filter((n) => n.type === 'essay' || n.type === 'project' || n.type === 'note');
   children.forEach((c) => {
     const parent = nodes.find((n) => n.related.includes(c.id)) ?? hub ?? nodes[0];
     const siblings = children.filter((x) => x.related.includes(parent.id));

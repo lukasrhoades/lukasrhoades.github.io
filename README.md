@@ -25,12 +25,14 @@ turning; roll is cancelled). Content nodes are star systems on the knowledge gra
 The galaxy is deterministic: node positions come from a seeded graph layout shared by the
 3D space and the 2D map. Reduced-motion and no-WebGL degrade to static scenes.
 
-## Content model (milestone 2 — not built yet)
+## Content model
 
-The knowledge graph is currently hand-rolled in `src/core/data.ts` (`SYSTEMS` nodes with
-`related` edges, themes, keywords). The plan is to move content to `content/*.md` with a
-closed-ontology SQLite graph built at build time (deterministic, agent-queryable), and to
-generate routes/search/star positions from it. Until then, edit `src/core/data.ts`.
+Content lives in your Obsidian vault (`/Users/lukas/webby`, configurable in
+`content-config.json`) and in `content/` (the fixed site sections). Notes marked
+`site: publish` become star systems; wiki-links and tags become graph edges and topics.
+`npm run graph:build` validates the closed ontology and emits `data/graph.db`
+(SQLite, content-addressed, deterministic, agent-queryable via `npm run graph:query`)
+and `src/generated/graph.json`, which the site consumes. See `docs/AUTHORING.md`.
 
 ## Deploy
 

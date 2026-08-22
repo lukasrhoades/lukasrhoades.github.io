@@ -82,7 +82,7 @@ export function createMap(container: HTMLElement, onJump: (n: SystemNode) => voi
 
   // ---- drawing ------------------------------------------------------------
   function nodeCore(n: SystemNode): number {
-    return n.type === 'hub' ? 8 : n.type === 'section' ? 6 : 4;
+    return n.type === 'hub' ? 8 : n.type === 'section' ? 6 : n.type === 'note' ? 3 : 4;
   }
 
   function draw() {

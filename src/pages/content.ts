@@ -5,6 +5,7 @@ const TYPE_LABEL: Record<SystemNode['type'], string> = {
   hub: 'HUB',
   section: 'SECTION',
   essay: 'ESSAY',
+  note: 'NOTE',
   project: 'CASE STUDY',
 };
 
@@ -79,6 +80,7 @@ function placeholderBody(node: SystemNode): string {
     section:
       'A section landing. Its children orbit as smaller systems nearby — hover them in space, or follow the related systems below.',
     essay: 'An essay planet. The subject sets the sky; the writing lands where this placeholder stands.',
+    note: 'A short note — the subject sets the sky; the writing lands where this placeholder stands.',
     project: 'A case study, told problem → approach → result. The shell is ready; the story is coming.',
   };
   return `
