@@ -205,3 +205,11 @@
 
 /* Page reveal is driven by JS tweens (see app.ts) so it can never freeze on a compositor stall. */
 
+
+/* Wiki-links that point at notes that aren't published (yet). */
+.broken-link {
+  color: var(--accent);
+  opacity: 0.6;
+  font-style: italic;
+  text-decoration: none;
+}

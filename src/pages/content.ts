@@ -36,7 +36,7 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     )
     .join('');
 
-  const body = placeholderBody(node);
+  const body = node.html ? node.html : placeholderBody(node);
 
   root.innerHTML = `
     <div class="page__scene" aria-hidden="true">

@@ -12,14 +12,16 @@
 // queryable store) and src/generated/graph.json (what the site consumes —
 // derived FROM the db, so the front end always matches the graph).
 // ---------------------------------------------------------------------------
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync, copyFileSync, unlinkSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
+import { marked } from 'marked';
 import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const CONFIG = JSON.parse(readFileSync(join(ROOT, 'content-config.json'), 'utf8'));
+const VAULT = process.env.GRAPH_VAULT ?? CONFIG.vaultPath;
 
 // ---- closed ontology ------------------------------------------------------
 const TYPES = new Set(['hub', 'section', 'essay', 'note', 'project', 'topic']);
@@ -80,27 +82,43 @@ function parseDoc(path) {
   return { fm, body, wiki, bodyTags };
 }
 
-const repoDocs = listMd(join(ROOT, 'content')).map((p) => ({ path: p, source: 'repo' }));
-const VAULT = process.env.GRAPH_VAULT ?? CONFIG.vaultPath;
-const vaultDocs = listMd(VAULT)
-  .map((p) => ({ path: p, source: 'vault' }))
-  .filter((d) => {
-    const parsed = parseDoc(d.path);
+// ---- vault sync: refresh the committed snapshot of published notes ----
+// content/published/ is what CI builds from when the vault isn't present.
+// Locally, graph:build first mirrors the vault's publish-flagged notes into
+// it, then builds from the snapshot — so local and CI are identical.
+const PUBLISHED_DIR = join(ROOT, 'content', 'published');
+mkdirSync(PUBLISHED_DIR, { recursive: true });
+if (existsSync(VAULT)) {
+  const vaultPublished = listMd(VAULT).filter((p) => {
+    const parsed = parseDoc(p);
     if (!parsed) return false;
     const flag = parsed.fm[CONFIG.publishFlag];
-    if (flag !== 'publish' && flag !== true) {
-      warnings.push(`skipped (not publish-flagged): ${relative(VAULT, d.path)}`);
-      return false;
-    }
-    return true;
+    return flag === 'publish' || flag === true;
   });
-const docs = [...repoDocs, ...vaultDocs].sort((a, b) => a.path.localeCompare(b.path));
+  const snapshotRel = new Set();
+  for (const vp of vaultPublished) {
+    const rel = relative(VAULT, vp);
+    const dst = join(PUBLISHED_DIR, rel);
+    mkdirSync(join(PUBLISHED_DIR, rel.split(sep).slice(0, -1).join(sep)), { recursive: true });
+    copyFileSync(vp, dst);
+    snapshotRel.add(rel);
+  }
+  // Remove snapshot files whose vault note is no longer published.
+  for (const sp of listMd(PUBLISHED_DIR)) {
+    const rel = relative(PUBLISHED_DIR, sp);
+    if (!snapshotRel.has(rel)) unlinkSync(sp);
+  }
+}
+
+const repoDocs = listMd(join(ROOT, 'content')).map((p) => ({ path: p, source: 'repo' }));
+const docs = repoDocs.sort((a, b) => a.path.localeCompare(b.path));
 
 // ---- model assembly -------------------------------------------------------
 const entities = new Map(); // id -> entity record
 const aliases = new Map(); // entity id -> Set<string>
 const relations = new Map(); // "src|tgt|pred" -> {source, target, predicate, sourceDoc}
 const pendingLinks = []; // {source, target, src} — related_to, resolved late
+const docsToEntity = new Map(); // doc path -> entity uuid
 const pendingPartOf = []; // {child, section, src} — part_of, resolved late
 
 function addEntity(type, id, fields) {
@@ -146,6 +164,7 @@ for (const d of docs) {
   const size = fm.size ?? DEFAULT_SIZE[type];
 
   const eid = addEntity(type, id, { name, description, sourceDoc: src, slug, theme, size, date: fm.date ? String(fm.date) : null });
+  docsToEntity.set(d.path, eid);
   for (const k of fm.keywords ?? []) addAlias(eid, k);
 
   // part_of: type-derived, with explicit override. Resolved once every entity
@@ -300,6 +319,35 @@ for (const e of aboutEdges) {
 }
 
 const byUuid = new Map(rows.map((r) => [r.id, r.sid]));
+// Render each content doc's body to HTML: markdown via marked, then
+// wiki-links resolved against published entities.
+const slugOf = new Map([...entities.values()].map((e) => [e.id, e.slug]));
+const htmlOf = new Map();
+{
+  const resolveByName = new Map();
+  for (const [eid, e] of entities) {
+    resolveByName.set(normalise(e.sid), e);
+    resolveByName.set(normalise(e.name), e);
+    for (const a of aliases.get(eid) ?? []) resolveByName.set(normalise(a), e);
+  }
+  for (const d of docs) {
+    const parsed = parseDoc(d.path);
+    if (!parsed) continue;
+    let html = marked.parse(parsed.body);
+    html = html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target, alias) => {
+      const e = resolveByName.get(normalise(target));
+      const label = alias ?? (e ? e.name : target);
+      if (e && slugOf.has(e.id) && CONTENT_TYPES.has(e.type)) {
+        return '<a href="' + e.slug + '" data-jump="' + e.sid + '">' + label + '</a>';
+      }
+      return '<span class="broken-link">' + label + '</span>';
+    });
+    // Inline hashtags become plain words.
+    html = html.replace(/#([a-zA-Z][\w/-]*)/g, '$1');
+    const node = docsToEntity.get(d.path);
+    if (node) htmlOf.set(node, html);
+  }
+}
 const nodes = rows.map((r) => ({
   id: r.sid,
   name: r.name,
@@ -311,6 +359,7 @@ const nodes = rows.map((r) => ({
   keywords: (keywordsOf.get(r.id) ?? []).sort(),
   related: [...(related.get(r.id) ?? new Set())].map((x) => byUuid.get(x) ?? x).sort(),
   topics: [...(topics.get(r.id) ?? new Set())].sort(),
+  html: htmlOf.get(r.id) ?? '',
   ...(r.date ? { date: r.date } : {}),
 }));
 

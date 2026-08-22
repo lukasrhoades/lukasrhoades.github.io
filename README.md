@@ -36,5 +36,8 @@ and `src/generated/graph.json`, which the site consumes. See `docs/AUTHORING.md`
 
 ## Deploy
 
-The `main` branch deploys to GitHub Pages once a workflow is added (the repo remote is
-`lukasrhoades/lukasrhoades.github.io`). Not deployed yet — the deploy workflow is a remaining step; do not promote the site publicly until real content replaces the placeholders.
+Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`
+(repo `lukasrhoades/lukasrhoades.github.io`). CI builds from the committed
+`content/published/` snapshot (your vault is synced into it by every local
+`npm run graph:build`), so the deployed site always matches your last
+published build.
