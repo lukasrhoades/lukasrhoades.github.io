@@ -278,92 +278,80 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- nebulas: volumetric-looking clouds of overlapping lobes ------------
-  // Several rich systems, each built from many tinted additive lobes plus a
-  // dark dust lane in front (silhouette) and a faint haze behind. Billboards
-  // at 3D positions, so they parallax correctly as you move. The clouds are
-  // seeded domain-warped fBm, generated once.
-  const nebRnd = mulberry32(hashStr('nebula-v2'));
+  // ---- deep-field nebulae: many small, distant, fixed clouds ---------------
+  // These behave like the stars, not like objects you approach: they sit far
+  // out on a large shell (well beyond the planets and the near star drift),
+  // so they never loom or get closer — a deep-sky backdrop of faint, colourful
+  // galaxies and nebulae in every direction. Each is a small cloud of a few
+  // overlapping tinted lobes, plus a brighter knot core; a few carry a thin
+  // dark dust veil. Deterministic, generated once.
+  const nebRnd = mulberry32(hashStr('deep-field-v1'));
   const cloudTexA = makeNebulaTexture(hashStr('cloud-a'), 'wispy');
   const cloudTexB = makeNebulaTexture(hashStr('cloud-b'), 'knot');
   const dustTex = makeNebulaTexture(hashStr('dust-a'), 'filament');
 
-  interface Sys {
-    pos: [number, number, number];
-    palette: string[];
-    scale: number;
-    lobes: number;
-    dust: number;
-    op: number;
-  }
-  const NEB_SYS: Sys[] = [
-    { pos: [-10, 5, -118], palette: ['#e06aa8', '#7ae0c0', '#5f8ae0', '#e0a0d0'], scale: 95, lobes: 18, dust: 5, op: 0.26 },
-    { pos: [16, -4, -150], palette: ['#5f8ae0', '#8ad8ff', '#9fb6e8', '#c0e0ff'], scale: 74, lobes: 13, dust: 3, op: 0.22 },
-    { pos: [1, 9, -92], palette: ['#e0a06a', '#e07a8a', '#d0c090', '#e0b0a0'], scale: 62, lobes: 10, dust: 4, op: 0.24 },
-  ];
-  for (let si = 0; si < NEB_SYS.length; si++) {
-    const sys = NEB_SYS[si]!;
-    const cx = sys.pos[0], cy = sys.pos[1], cz = sys.pos[2];
-    if (lowPower && si > 0) break;
+  // A scope of galaxy/nebula hues — mostly cool, a few warm and magenta.
+  const FIELD_COLS = ['#5f86d8', '#6ab8d8', '#c06aa8', '#8a6ad8', '#c0a06a', '#7ad0b0', '#a878c8', '#d88a6a'];
 
-    // Faint haze behind: a large, very soft glow giving the region colour.
+  const N_FIELD = lowPower ? 22 : 52;
+  for (let i = 0; i < N_FIELD; i++) {
+    // Uniform direction on a far shell.
+    const th = 2 * Math.PI * nebRnd();
+    const ph = Math.acos(2 * nebRnd() - 1);
+    const r = 250 + 140 * nebRnd();
+    const cx = r * Math.sin(ph) * Math.cos(th);
+    const cy = r * Math.cos(ph);
+    const cz = r * Math.sin(ph) * Math.sin(th);
+    const color = new THREE.Color(FIELD_COLS[i % FIELD_COLS.length]!);
+    // A few are the "notable" ones — larger and brighter.
+    const hero = nebRnd() < 0.16;
+    const base = hero ? 46 : 20 + 22 * nebRnd();
+    const op = hero ? 0.26 : 0.09 + 0.12 * nebRnd();
+
+    // Faint haze behind the cloud.
     const haze = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: cloudTexB,
-      color: new THREE.Color(sys.palette[0]!),
-      transparent: true,
-      opacity: 0.05,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: false,
+      map: cloudTexB, color, transparent: true, opacity: op * 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
     }));
     haze.position.set(cx, cy, cz);
-    haze.scale.setScalar(sys.scale * 1.9);
-    haze.renderOrder = -2;
+    haze.scale.setScalar(base * 1.9);
+    haze.renderOrder = -1;
     scene.add(haze);
 
-    // Bright emission lobes: many overlapping soft clouds, varied tint + size.
-    for (let i = 0; i < sys.lobes; i++) {
+    // Small cluster of lobes around the centre.
+    const lobes = hero ? 6 : 3 + Math.floor(nebRnd() * 3);
+    for (let l = 0; l < lobes; l++) {
       const mat = new THREE.SpriteMaterial({
-        map: i % 2 ? cloudTexA : cloudTexB,
-        color: new THREE.Color(sys.palette[i % sys.palette.length]!),
-        transparent: true,
-        opacity: sys.op * (0.5 + 0.7 * nebRnd()),
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        depthTest: false,
+        map: l % 2 ? cloudTexA : cloudTexB,
+        color, transparent: true, opacity: op * (0.6 + 0.6 * nebRnd()),
+        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
       });
       const sp = new THREE.Sprite(mat);
-      const ox = nebRnd(), oy = nebRnd(), oz = nebRnd();
       sp.position.set(
-        cx + (ox - 0.5) * 2 * sys.scale * 0.45,
-        cy + (oy - 0.5) * 2 * sys.scale * 0.4,
-        cz + (oz - 0.5) * 2 * sys.scale * 0.45
+        cx + (nebRnd() - 0.5) * base * 0.9,
+        cy + (nebRnd() - 0.5) * base * 0.9,
+        cz + (nebRnd() - 0.5) * base * 0.9
       );
-      const sc = sys.scale * (0.35 + nebRnd() * 0.8);
-      sp.scale.setScalar(sc);
+      sp.scale.setScalar(base * (0.35 + nebRnd() * 0.5));
       sp.material.rotation = nebRnd() * Math.PI * 2;
       sp.renderOrder = 0;
       scene.add(sp);
     }
 
-    // Dust lane in front: dark, normal-blended clouds that silhouette the glow.
-    for (let i = 0; i < sys.dust; i++) {
+    // Occasional thin dark dust veil — depth against the glow.
+    if (nebRnd() < 0.35) {
       const mat = new THREE.SpriteMaterial({
-        map: dustTex,
-        color: new THREE.Color('#1a1210'), // near-black dust
-        transparent: true,
-        opacity: 0.35 + 0.3 * nebRnd(),
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-        depthTest: false,
+        map: dustTex, color: new THREE.Color('#120d0c'), transparent: true,
+        opacity: 0.18 + 0.18 * nebRnd(), blending: THREE.NormalBlending,
+        depthWrite: false, depthTest: false,
       });
       const sp = new THREE.Sprite(mat);
       sp.position.set(
-        cx + (nebRnd() - 0.5) * sys.scale * 0.7,
-        cy + (nebRnd() - 0.5) * sys.scale * 0.7,
-        cz + sys.scale * (0.3 + nebRnd() * 0.4) // pulled toward the camera
+        cx + (nebRnd() - 0.5) * base * 0.7,
+        cy + (nebRnd() - 0.5) * base * 0.7,
+        cz + (nebRnd() - 0.5) * base * 0.7
       );
-      sp.scale.setScalar(sys.scale * (0.5 + nebRnd() * 0.6));
+      sp.scale.setScalar(base * (0.45 + nebRnd() * 0.5));
       sp.material.rotation = nebRnd() * Math.PI * 2;
       sp.renderOrder = 1;
       scene.add(sp);
