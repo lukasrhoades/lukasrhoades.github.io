@@ -278,85 +278,33 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- deep-field nebulae: many small, distant, sky-fixed clouds -----------
-  // Each nebula is a small cluster of lobes placed at ONE point on a far
-  // shell (360-540 units — further out than the planets and the near star
-  // drift). No depth spread between lobes, so there is zero parallax between
-  // them: the cloud is fixed in the sky like a star — it never shifts,
-  // drifts, or swirls as you pan. A consistent cool-dominant palette with a
-  // few warm accents; most are small, some are notably larger.
-  const nebRnd = mulberry32(hashStr('deep-field-v2'));
-  const cloudTexA = makeNebulaTexture(hashStr('cloud-a'), 'wispy');
-  const cloudTexB = makeNebulaTexture(hashStr('cloud-b'), 'knot');
-  const dustTex = makeNebulaTexture(hashStr('dust-a'), 'filament');
-
-  // Consistent scheme: cool blues/cyans dominate; magenta and amber are the
-  // deliberate accents, kept muted.
-  const COOL = ['#5f86c8', '#6aa8d8', '#7ab4e0', '#5fc0c8'];
-  const ACCENTS = ['#c06aa8', '#c8a06a'];
-
-  const pickFieldColor = (): THREE.Color => {
-    const u = nebRnd();
-    if (u < 0.62) return new THREE.Color(COOL[Math.floor(nebRnd() * COOL.length)]!);
-    return new THREE.Color(ACCENTS[Math.floor(nebRnd() * ACCENTS.length)]!);
-  };
-
-  const N_FIELD = lowPower ? 22 : 52;
-  for (let i = 0; i < N_FIELD; i++) {
-    // Uniform direction on the far shell.
-    const th = 2 * Math.PI * nebRnd();
-    const ph = Math.acos(2 * nebRnd() - 1);
-    const r = 360 + 180 * nebRnd();
-    const cx = r * Math.sin(ph) * Math.cos(th);
-    const cy = r * Math.cos(ph);
-    const cz = r * Math.sin(ph) * Math.sin(th);
-    const color = pickFieldColor();
-    // A few are the "notable" ones — distinctly larger.
-    const hero = nebRnd() < 0.18;
-    const base = hero ? 72 + 26 * nebRnd() : 18 + 15 * nebRnd();
-    const op = hero ? 0.24 : 0.08 + 0.12 * nebRnd();
-
-    // Faint haze behind the cloud — same point, so nothing shifts.
-    const haze = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: cloudTexB, color, transparent: true, opacity: op * 0.5,
-      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
-    }));
-    haze.position.set(cx, cy, cz);
-    haze.scale.setScalar(base * 1.9);
-    haze.renderOrder = -1;
-    scene.add(haze);
-
-    // Lobes all share the nebula centre: no depth offsets, so the cloud is
-    // rigid in the sky. Different rotations/scales build the texture.
-    const lobes = hero ? 6 : 3 + Math.floor(nebRnd() * 3);
-    for (let l = 0; l < lobes; l++) {
-      const mat = new THREE.SpriteMaterial({
-        map: l % 2 ? cloudTexA : cloudTexB,
-        color, transparent: true, opacity: op * (0.6 + 0.6 * nebRnd()),
-        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
-      });
-      const sp = new THREE.Sprite(mat);
-      sp.position.set(cx, cy, cz);
-      sp.scale.setScalar(base * (0.35 + nebRnd() * 0.55));
-      sp.material.rotation = nebRnd() * Math.PI * 2;
-      sp.renderOrder = 0;
-      scene.add(sp);
-    }
-
-    // Occasional thin dark dust veil over the cloud face.
-    if (nebRnd() < 0.35) {
-      const mat = new THREE.SpriteMaterial({
-        map: dustTex, color: new THREE.Color('#120d0c'), transparent: true,
-        opacity: 0.18 + 0.18 * nebRnd(), blending: THREE.NormalBlending,
-        depthWrite: false, depthTest: false,
-      });
-      const sp = new THREE.Sprite(mat);
-      sp.position.set(cx, cy, cz);
-      sp.scale.setScalar(base * (0.45 + nebRnd() * 0.5));
-      sp.material.rotation = nebRnd() * Math.PI * 2;
-      sp.renderOrder = 1;
-      scene.add(sp);
-    }
+  // ---- nebulas: soft coloured dust to give the void texture ---------------
+  const nebRnd = mulberry32(hashStr('nebula-seed'));
+  const nebulaTex = makeNebulaTexture();
+  const NEBULAS = lowPower ? 3 : 6;
+  const nebCols = ['#3d5a8a', '#8a5a3d', '#5a3d8a', '#3d7a6a', '#7a6a3d', '#8a3d4a'];
+  for (let i = 0; i < NEBULAS; i++) {
+    const u = nebRnd(), v = nebRnd();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = 90 + 130 * nebRnd();
+    const mat = new THREE.SpriteMaterial({
+      map: nebulaTex,
+      color: new THREE.Color(nebCols[i % nebCols.length]!),
+      transparent: true,
+      opacity: 0.05 + 0.04 * nebRnd(),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const spr = new THREE.Sprite(mat);
+    spr.position.set(
+      r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+    spr.scale.setScalar(40 + 60 * nebRnd());
+    scene.add(spr);
   }
   const glowTex = makeGlowTexture();
   const sprites = new Map<string, { node: SystemNode; sprite: THREE.Sprite; phase: number; baseScale: number }>();
@@ -921,78 +869,23 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   };
 }
 
-// Procedural cloud texture via seeded domain-warped value-noise fBm. Kind
-// shapes the cloud: 'wispy' (broad streaky), 'knot' (dense bulge), 'filament'
-// (thin dark lanes). White RGB + alpha, so a SpriteMaterial colour tints it,
-// and alpha drives both additive glow and normal-blend dust density.
-function makeNebulaTexture(seed: number, kind: 'wispy' | 'knot' | 'filament'): THREE.Texture {
-  const size = 176;
+function makeNebulaTexture(): THREE.Texture {
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = c.height = 256;
   const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const rnd = mulberry32(seed);
-
-  const G = 7;
-  const grid = new Float32Array((G + 1) * (G + 1));
-  for (let i = 0; i < grid.length; i++) grid[i] = rnd();
-  const noise = (u: number, v: number) => {
-    u = ((u % 1) + 1) % 1;
-    v = ((v % 1) + 1) % 1;
-    const x0 = Math.floor(u * G);
-    const y0 = Math.floor(v * G);
-    const fx = u * G - x0;
-    const fy = v * G - y0;
-    const s = (a: number, b: number) => grid[(y0 + b) * (G + 1) + (x0 + a)];
-    const ux = fx * fx * (3 - 2 * fx);
-    const uy = fy * fy * (3 - 2 * fy);
-    return (s(0, 0) * (1 - ux) + s(1, 0) * ux) * (1 - uy) + (s(0, 1) * (1 - ux) + s(1, 1) * ux) * uy;
-  };
-  const fbm = (x: number, y: number) => {
-    let v = 0;
-    let amp = 0.5;
-    let fx = x;
-    let fy = y;
-    for (let o = 0; o < 4; o++) {
-      v += amp * noise(fx, fy);
-      amp *= 0.5;
-      fx *= 2.07;
-      fy *= 2.07;
-    }
-    return v;
-  };
-  const smooth = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const nx = x / size;
-      const ny = y / size;
-      // Domain warp -> organic wispy structure.
-      const w1 = fbm(nx * 3 + 7.3, ny * 3 + 1.2);
-      const w2 = fbm(nx * 3 - 4.2, ny * 3 + 5.6);
-      const qx = nx + 0.27 * w1;
-      const qy = ny + 0.27 * w2;
-      const cloud = fbm(qx * 2.3 + seed, qy * 2.3 + seed);
-      let a: number;
-      if (kind === 'knot') a = smooth(0.42, 0.62, cloud);
-      else if (kind === 'wispy') a = smooth(0.34, 0.72, cloud) * (0.6 + 0.4 * Math.sin(nx * 9 + seed));
-      else a = smooth(0.2, 0.85, cloud) * Math.pow(fbm(nx * 0.7, ny * 0.7), 1.6);
-      // Radial fade so the tile doesn't show hard edges.
-      const dx = nx - 0.5;
-      const dy = ny - 0.5;
-      const rr = Math.hypot(dx, dy) * 2;
-      a *= smooth(1.05, 0.35, rr);
-      const i = (y * size + x) * 4;
-      img.data[i] = 255;
-      img.data[i + 1] = 255;
-      img.data[i + 2] = 255;
-      img.data[i + 3] = Math.floor(Math.min(1, a * 1.1) * 255);
-    }
+  // Irregular cloud: several overlapping soft blobs.
+  const rnd = mulberry32(4242);
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + rnd() * 128;
+    const y = 64 + rnd() * 128;
+    const r = 30 + rnd() * 90;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.6, 'rgba(255,255,255,0.05)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
   }
-  ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
