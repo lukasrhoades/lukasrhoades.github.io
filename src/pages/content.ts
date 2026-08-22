@@ -1,4 +1,4 @@
-import { byId, type SystemNode } from '../core/data';
+import { byId, SYSTEMS, type SystemNode } from '../core/data';
 import { THEMES, ridgePaths } from '../core/theme';
 
 const TYPE_LABEL: Record<SystemNode['type'], string> = {
@@ -38,6 +38,32 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
 
   const body = node.html ? node.html : placeholderBody(node);
 
+  // Section landings list their children (essays/notes/projects), straight
+  // from the graph: part_of edges become related neighbours at build time.
+  const children = SYSTEMS.filter(
+    (n) =>
+      (n.type === 'essay' || n.type === 'note' || n.type === 'project') &&
+      n.related.includes(node.id)
+  );
+  const childList =
+    children.length && node.type === 'section'
+      ? `<section class="page__children">
+          <h2>In this system</h2>
+          <ul class="child-list">
+            ${children
+              .map(
+                (n) =>
+                  `<li><a href="${n.slug}" data-jump="${n.id}">
+                     <span class="rel-name">${n.name}</span>
+                     <span class="rel-path">${n.type.toUpperCase()} · ${n.slug}</span>
+                     <span class="child-summary">${n.summary}</span>
+                   </a></li>`
+              )
+              .join('')}
+          </ul>
+        </section>`
+      : '';
+
   root.innerHTML = `
     <div class="page__scene" aria-hidden="true">
       <div class="sky"></div>
@@ -56,6 +82,7 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
         <p class="page__summary">${node.summary}</p>
       </header>
       <div class="page__body">${body}</div>
+      ${childList}
       <footer class="page__related">
         <p class="label">Related systems</p>
         <ul class="rel-list">${related}</ul>

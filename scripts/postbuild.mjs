@@ -1,3 +1,13 @@
-import { copyFileSync } from 'node:fs';
+// GitHub Pages SPA fallback + sitemap/robots derived from the graph.
+import { copyFileSync, writeFileSync, readFileSync } from 'node:fs';
 copyFileSync('dist/index.html', 'dist/404.html');
-console.log('wrote dist/404.html (SPA fallback)');
+const graph = JSON.parse(readFileSync('src/generated/graph.json', 'utf8'));
+const slugs = graph.nodes.map((n) => n.slug).filter((s) => s && s !== '/');
+const url = (s) => 'https://lukasrhoades.github.io' + s;
+writeFileSync('dist/sitemap.xml',
+  '<?xml version="1.0" encoding="UTF-8"?>' +
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+  ['/'].concat(slugs).map((s) => '<url><loc>' + url(s) + '</loc></url>').join('') +
+  '</urlset>');
+writeFileSync('dist/robots.txt', 'User-agent: *\nAllow: /\nSitemap: https://lukasrhoades.github.io/sitemap.xml\n');
+console.log('wrote dist/404.html, sitemap.xml, robots.txt');

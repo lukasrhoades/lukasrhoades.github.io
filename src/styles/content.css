@@ -213,3 +213,43 @@
   font-style: italic;
   text-decoration: none;
 }
+
+/* Section landings: children of this system, from the graph. */
+.page__children h2 {
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: 1.15rem;
+  letter-spacing: var(--track-mid);
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: var(--s-5) 0 var(--s-3);
+}
+
+.child-list {
+  list-style: none;
+  display: grid;
+  gap: 0.8rem;
+}
+
+.child-list a {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.1rem 1rem;
+  align-items: baseline;
+  justify-content: start;
+  text-decoration: none;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--c-line-soft);
+  width: 100%;
+}
+
+.child-list a:hover .rel-name {
+  color: var(--accent);
+}
+
+.child-summary {
+  grid-column: 1 / -1;
+  font-size: var(--t-small);
+  color: color-mix(in srgb, var(--text-c) 70%, transparent);
+  margin-top: 0.2rem;
+}
