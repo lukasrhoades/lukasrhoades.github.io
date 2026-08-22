@@ -278,34 +278,6 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
   sfPoints.frustumCulled = false;
   scene.add(sfPoints);
 
-  // ---- nebulas: soft coloured dust to give the void texture ---------------
-  const nebRnd = mulberry32(hashStr('nebula-seed'));
-  const nebulaTex = makeNebulaTexture();
-  const NEBULAS = lowPower ? 3 : 6;
-  const nebCols = ['#3d5a8a', '#8a5a3d', '#5a3d8a', '#3d7a6a', '#7a6a3d', '#8a3d4a'];
-  for (let i = 0; i < NEBULAS; i++) {
-    const u = nebRnd(), v = nebRnd();
-    const theta = 2 * Math.PI * u;
-    const phi = Math.acos(2 * v - 1);
-    const r = 90 + 130 * nebRnd();
-    const mat = new THREE.SpriteMaterial({
-      map: nebulaTex,
-      color: new THREE.Color(nebCols[i % nebCols.length]!),
-      transparent: true,
-      opacity: 0.05 + 0.04 * nebRnd(),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: false,
-    });
-    const spr = new THREE.Sprite(mat);
-    spr.position.set(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-    spr.scale.setScalar(40 + 60 * nebRnd());
-    scene.add(spr);
-  }
   const glowTex = makeGlowTexture();
   const sprites = new Map<string, { node: SystemNode; sprite: THREE.Sprite; phase: number; baseScale: number }>();
   SYSTEMS.forEach((node, i) => {
@@ -867,28 +839,6 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
       renderer.dispose();
     },
   };
-}
-
-function makeNebulaTexture(): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d')!;
-  // Irregular cloud: several overlapping soft blobs.
-  const rnd = mulberry32(4242);
-  for (let i = 0; i < 14; i++) {
-    const x = 64 + rnd() * 128;
-    const y = 64 + rnd() * 128;
-    const r = 30 + rnd() * 90;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,0.16)');
-    g.addColorStop(0.6, 'rgba(255,255,255,0.05)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function makeGlowTexture(): THREE.Texture {
