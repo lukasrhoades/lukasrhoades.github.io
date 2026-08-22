@@ -6,3 +6,5 @@ data/graph.db
 .git-commit-msg.txt
 .pw-browsers/
 shots/
+baseline-shots/
+after-shots/

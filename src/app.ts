@@ -95,6 +95,7 @@ export function boot(root: HTMLElement) {
     getHovered: () => space.getHovered(),
     getCameraQ: () => space.getCameraQ(),
     getCurrent: () => currentId,
+    setPose: (pitch: number, yaw: number) => space.setPose(pitch, yaw),
   };
   }
 
