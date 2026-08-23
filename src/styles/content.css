@@ -309,6 +309,32 @@
   gap: 0.5rem;
 }
 
+/* Action button — same language as the HUD buttons: mono micro-caps on a
+   translucent void chip with a hairline border, mist → bone on hover. */
+.vin-demo .btn {
+  font-family: var(--f-mono);
+  font-size: var(--t-micro);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--c-mist);
+  background: rgba(6, 7, 11, 0.55);
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+  transition:
+    color var(--d-quick) var(--e-out),
+    border-color var(--d-quick) var(--e-out),
+    background var(--d-quick) var(--e-out);
+}
+
+.vin-demo .btn:hover {
+  color: var(--c-bone);
+  border-color: var(--c-line-soft);
+  background: rgba(6, 7, 11, 0.8);
+}
+
 .vin-demo__term {
   padding: 0.5rem 0.35rem;
   overflow-x: auto;

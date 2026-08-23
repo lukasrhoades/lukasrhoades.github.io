@@ -78,8 +78,6 @@ const THEME: ITheme = {
   white: '#e5e9f0',
 };
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 export async function mountVinDemo(root: HTMLElement): Promise<void> {
   root.classList.add('vin-demo');
 
@@ -88,7 +86,6 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       <div class="vin-demo__bar">
         <span class="vin-demo__title">vin · WebAssembly · 80×24</span>
         <span class="vin-demo__actions">
-          <button type="button" class="btn btn--ghost" data-vin="demo">Watch demo</button>
           <button type="button" class="btn btn--ghost" data-vin="reset">Reset</button>
         </span>
       </div>
@@ -101,7 +98,6 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   `;
 
   const termHost = root.querySelector<HTMLElement>('[data-vin-term]')!;
-  const demoBtn = root.querySelector<HTMLButtonElement>('[data-vin="demo"]')!;
   const resetBtn = root.querySelector<HTMLButtonElement>('[data-vin="reset"]')!;
 
   const term = new Terminal({
@@ -162,9 +158,6 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     }
   };
 
-  let starting: Promise<void> | null = null;
-  let playing = false;
-
   /**
    * Emscripten's TTY buffers stdout until a newline, but the editor's refresh
    * ends with unterminated escapes (cursor position + show-cursor). Without a
@@ -210,51 +203,18 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   }
 
   function restart(): void {
-    playing = false;
     inputQueue.length = 0;
     mod = null;
-    starting = boot().catch((err) => {
+    boot().catch((err) => {
       console.error(err);
       term.reset();
       term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
     });
   }
 
-  /** Scripted playback: insert mode, type lines, back to normal, wander. */
-  async function playDemo(): Promise<void> {
-    if (playing) return;
-    playing = true;
-    demoBtn.disabled = true;
-    await starting;
-    if (!playing) return;
-    // Clean, watchable sequence: settle on a blank line, insert at a
-    // readable pace, return to normal mode, then navigate + save.
-    const script: Array<[string, number]> = [
-      ['j', 300], // onto the blank line under the header
-      ['i', 450], // insert mode — the mode line flips to INSERT
-      ['/* edited live in your browser */\r', 45],
-      ['int answer = 42;\r', 45],
-      ['\x1b', 550], // back to normal mode
-      ['gg', 250], // top of the file
-      ['j', 180], // to the inserted comment line
-      ['j', 180], // to the answer line
-      ['$', 250], // end of the line
-      [' w', 450], // Leader(Space)+w saves — this vi-clone has no ':' CLI
-      ['\x1b', 250],
-    ];
-    for (const [keys, delay] of script) {
-      if (!playing) break;
-      feedKeys(keys);
-      await sleep(delay);
-    }
-    playing = false;
-    demoBtn.disabled = false;
-  }
-
-  demoBtn.addEventListener('click', playDemo);
   resetBtn.addEventListener('click', restart);
 
-  starting = boot().catch((err) => {
+  boot().catch((err) => {
     console.error(err);
     term.reset();
     term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);

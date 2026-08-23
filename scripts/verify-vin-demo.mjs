@@ -46,14 +46,6 @@ await page.screenshot({ path: '/tmp/vin-3-normal.png' });
 t = await termText();
 console.log('--- normal mode ---\n' + t);
 
-// scripted playback button
-await page.click('[data-vin="demo"]');
-await page.waitForTimeout(6000);
-await page.screenshot({ path: '/tmp/vin-4-playback.png' });
-t = await termText();
-console.log('--- after playback ---\n' + t.slice(0, 600));
-if (!t.includes('int answer = 42;')) throw new Error('playback text missing');
-
 await page.click('[data-vin="reset"]');
 await page.waitForTimeout(2500);
 t = await termText();
