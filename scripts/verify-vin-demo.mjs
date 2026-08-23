@@ -57,6 +57,10 @@ if (!t.includes('int answer = 42;')) throw new Error('playback text missing');
 await page.click('[data-vin="reset"]');
 await page.waitForTimeout(2500);
 t = await termText();
-if (!t.includes('~')) throw new Error('reset did not reboot editor');
+// Reset reboots the editor, which re-opens demo.c — the rebooted screen shows
+// the file's first line and the status bar (not the empty-file welcome tildes).
+if (!t.includes('/*** includes ***/') || !t.includes('demo.c')) {
+  throw new Error('reset did not reboot editor into demo.c');
+}
 console.log('VIN DEMO OK');
 await browser.close();

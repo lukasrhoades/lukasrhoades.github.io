@@ -336,7 +336,10 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
     if (id === hoveredId) return;
     hoveredId = id;
     const node = id ? sprites.get(id)?.node ?? null : null;
-    if (node && id && reachable.has(id)) {
+    // Never offer a jump to a star the visitor can't see: the ring and label
+    // must not engage while the systems layer is faded out (e.g. right after a
+    // warp arrival or while a content page covers the scene).
+    if (node && id && reachable.has(id) && systemsAlpha >= 0.02) {
       label.textContent = 'Jump to \u00ab' + node.name + '\u00bb?';
       hoverLayer.classList.add('is-visible');
       hoverLayer.classList.toggle('is-hub', node.type === 'hub');
@@ -454,7 +457,7 @@ export function createSpace(canvas: HTMLCanvasElement, cb: SpaceCallbacks): Spac
         (id === hoveredId ? 0 : 0.4) * systemsAlpha * (jumping ? 0 : 1)
       );
     }
-    if (hoveredId) {
+    if (hoveredId && systemsAlpha >= 0.02) {
       const e = sprites.get(hoveredId);
       if (e && project(hoveredId, screenPos)) {
         const center = e.sprite.position.clone().project(camera);

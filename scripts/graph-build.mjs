@@ -325,6 +325,15 @@ const byUuid = new Map(rows.map((r) => [r.id, r.sid]));
 // graph.json. Strips script/event-handler/javascript: URLs from doc bodies,
 // so the front end's innerHTML rendering can never execute injected markup.
 const DOMPURIFY = createDOMPurify(new JSDOM('').window);
+// Escape a string for safe interpolation into HTML (the build-side twin of
+// src/core/escape.ts — used for frontmatter values that bypass DOMPurify).
+const escHtml = (s) =>
+  String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 // Render each content doc's body to HTML: markdown via marked, then
 // wiki-links resolved against published entities.
 const slugOf = new Map([...entities.values()].map((e) => [e.id, e.slug]));
@@ -346,10 +355,14 @@ const htmlOf = new Map();
     html = html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target, alias) => {
       const e = resolveByName.get(normalise(target));
       const label = alias ?? (e ? e.name : target);
+      // Graph-derived values (slug, id, name) and body text interpolated into
+      // HTML here come from frontmatter, which DOMPurify never saw — escape
+      // everything at this boundary so a hostile value can't break out of the
+      // attributes or inject markup (matches the esc() used on the render side).
       if (e && slugOf.has(e.id) && CONTENT_TYPES.has(e.type)) {
-        return '<a href="' + e.slug + '" data-jump="' + e.sid + '">' + label + '</a>';
+        return '<a href="' + escHtml(e.slug) + '" data-jump="' + escHtml(e.sid) + '">' + escHtml(label) + '</a>';
       }
-      return '<span class="broken-link">' + label + '</span>';
+      return '<span class="broken-link">' + escHtml(label) + '</span>';
     });
     // Inline hashtags become plain words.
     html = html.replace(/#([a-zA-Z][\w/-]*)/g, '$1');

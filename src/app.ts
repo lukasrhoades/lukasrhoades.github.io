@@ -27,6 +27,7 @@ export function boot(root: HTMLElement) {
   let lastSystemId: string | null = null;
   let currentId = 'hub'; // where the visitor is on the graph
   let jumping = false;
+  let skipSpaceFocus = false; // arrival at a system is not a "return to space" pan
   let tweens: Tween[] = [];
   let sequence = 0; // guards stale timelines
   let pageOpen = false; // content page covering the space scene
@@ -42,17 +43,22 @@ export function boot(root: HTMLElement) {
     },
     onClose: overlayClose,
   });
+  let closingMapForJump = false; // suppress the onClose route reset when a jump follows
   const map = createMap(
     ui,
     (n) => {
+      closingMapForJump = true;
       map.close();
+      closingMapForJump = false;
       travelTo(n);
     },
     {
       onOpen: overlayOpen,
       onClose: () => {
         overlayClose();
-        if (route.kind === 'map') navigate('/');
+        // Closing the map because a jump was chosen must not navigate('/'),
+        // which would start a focus pan that blocks the travel pan.
+        if (route.kind === 'map' && !closingMapForJump) navigate('/');
       },
     }
   );
@@ -199,7 +205,10 @@ export function boot(root: HTMLElement) {
       currentId = 'hub';
       refreshReachable();
       map.setCurrent('hub');
+      // The camera is where it is; don't let applyRoute re-pan to lastSystemId.
+      skipSpaceFocus = true;
       navigate('/');
+      skipSpaceFocus = false;
     } else {
       navigate(node.slug); // showPage tracks current
     }
@@ -267,7 +276,14 @@ export function boot(root: HTMLElement) {
         currentId = 'hub';
         refreshReachable();
         map.setCurrent('hub');
+        // The warp tween left the systems dark — fade them back in so the
+        // galaxy (and its overlays) are visible again at the hub.
+        keepTween(tween(0, 1, 520, easeOutCubic, (v) => space.setSystemsAlpha(v)));
+        // The camera is already centred on the hub — arriving is not a
+        // "return to space", so don't let applyRoute re-pan to lastSystemId.
+        skipSpaceFocus = true;
         navigate('/');
+        skipSpaceFocus = false;
       } else navigate(node.slug);
     }
   }
@@ -311,7 +327,9 @@ export function boot(root: HTMLElement) {
     route = next;
     if (next.kind === 'space') {
       hidePage();
-      space.focusOn(lastSystemId ?? 'hub');
+      // Pan toward the last system only on genuine returns to space (leave /
+      // back / map close) — not on arrivals, where the camera is already aimed.
+      if (!skipSpaceFocus) space.focusOn(lastSystemId ?? 'hub');
     } else if (next.kind === 'content') {
       const node = bySlug.get(next.slug);
       if (node) showPage(node);

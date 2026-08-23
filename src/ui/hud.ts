@@ -10,6 +10,7 @@ export function createHud(container: HTMLElement, onMap: () => void, onReturn: (
   const hud = document.createElement('div');
   hud.className = 'hud';
   hud.innerHTML = `
+    <h1 class="sr-only" data-space-title>Lukas Rhoades — Deep Space</h1>
     <div class="hud__readout label"><span data-region>DEEP SPACE</span> · <span data-speed>0.00 c</span></div>
     <div class="hud__right">
       <button class="hud-btn label" data-action="map">Star map</button>
@@ -20,6 +21,7 @@ export function createHud(container: HTMLElement, onMap: () => void, onReturn: (
 
   const regionEl = hud.querySelector<HTMLElement>('[data-region]')!;
   const speedEl = hud.querySelector<HTMLElement>('[data-speed]')!;
+  const titleEl = hud.querySelector<HTMLElement>('[data-space-title]')!;
   const mapBtn = hud.querySelector<HTMLElement>('[data-action="map"]')!;
   const returnBtn = hud.querySelector<HTMLElement>('[data-action="return"]')!;
   mapBtn.addEventListener('click', onMap);
@@ -31,6 +33,9 @@ export function createHud(container: HTMLElement, onMap: () => void, onReturn: (
   return {
     setView(v) {
       returnBtn.hidden = v !== 'content';
+      // Exactly one h1 on the page at any time: the sr-only space title in
+      // space, the page's own h1 on content pages.
+      titleEl.hidden = v === 'content';
     },
     setSpeed(s) {
       speedEl.textContent = `${Math.min(99, Math.round(s * 100)) / 100} c`;

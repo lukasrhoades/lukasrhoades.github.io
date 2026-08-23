@@ -146,7 +146,11 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   let outBuf: number[] = [];
   let outScheduled = false;
   const stdoutChunk = (text: string): void => {
-    for (let i = 0; i < text.length; i++) outBuf.push(text.charCodeAt(i));
+    // Emscripten's TTY strips the \n when it splits output into lines, so
+    // each line arrives CR-only. xterm treats a bare \r as CR-without-LF,
+    // which would collapse every screen row onto one line — restore CRLF.
+    const normalized = text.replace(/\r(?!\n)/g, '\r\n');
+    for (let i = 0; i < normalized.length; i++) outBuf.push(normalized.charCodeAt(i));
     if (!outScheduled) {
       outScheduled = true;
       setTimeout(() => {
@@ -203,8 +207,8 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     if (!playing) return;
     const script: Array<[string, number]> = [
       ['i', 400],
-      ['/* edited live in your browser */\n', 24],
-      ['int answer = 42;\n', 24],
+      ['/* edited live in your browser */\r', 24],
+      ['int answer = 42;\r', 24],
       ['\x1b', 500],
       ['gg', 200],
       ['j', 120],

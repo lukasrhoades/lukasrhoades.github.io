@@ -8,7 +8,7 @@ Vite + TypeScript + Three.js, hand-rolled CSS, no UI framework.
 - `npm run dev` — dev server (http://localhost:5173)
 - `npm run build` — typecheck (`tsc --noEmit`) + static build into `dist/` (+ `dist/404.html` for GitHub Pages SPA fallback)
 - `npm run preview` — serve the production build locally
-- `npm test` — headless Playwright harnesses in `scripts/*.mjs` (requires `npx playwright install chromium`)
+- `npm test` — build, serve the production build on port 5199, and run the headless Playwright harnesses in `scripts/*.mjs` (requires `npx playwright install chromium`); pass specific scripts to run a subset, e.g. `npm test -- verify-vin-demo.mjs`
 
 ## What's built
 
