@@ -31,7 +31,7 @@ interface VinModule {
   /** armed by the import while the wasm callstack is suspended; one-shot */
   vinWake?: () => void;
   callMain(args?: string[]): void;
-  FS: { readFile(path: string, opts?: { encoding?: string }): Uint8Array | string };
+  FS: { readFile(path: string, opts?: { encoding?: string }): Uint8Array | string; open(path: string, flags: number): { tty: { ops: { fsync(tty: unknown): void } }; }; close(stream: unknown): void };
 }
 
 type VinFactory = (opts: Record<string, unknown>) => Promise<VinModule>;
@@ -165,6 +165,27 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   let starting: Promise<void> | null = null;
   let playing = false;
 
+  /**
+   * Emscripten's TTY buffers stdout until a newline, but the editor's refresh
+   * ends with unterminated escapes (cursor position + show-cursor). Without a
+   * flush those never reach the terminal while idle, so the cursor stays
+   * hidden and the mode line lags. We flush the TTY from JS (the C fsync path
+   * can't run while the wasm callstack is Asyncify-suspended): opening
+   * /dev/stdout yields the live TTY stream, whose ops.fsync flushes the
+   * pending output buffer.
+   */
+  function flushStdout(): void {
+    if (!mod) return;
+    try {
+      const stream = mod.FS.open('/dev/stdout', 1);
+      stream.tty.ops.fsync(stream.tty);
+      mod.FS.close(stream);
+    } catch {
+      /* ignore — flush is best-effort */
+    }
+  }
+  const flushTimer = window.setInterval(flushStdout, 150);
+
   function boot(): Promise<void> {
     term.reset();
     term.write('\x1b[2mloading vin.wasm …\x1b[0m\r\n');
@@ -183,6 +204,7 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
         // it empty, suspends via ASYNCIFY, and arms instance.vinWake.
         instance.vinInput = inputQueue;
         instance.callMain(['demo.c']);
+        flushStdout(); // deliver the boot screen's cursor position + show-cursor
         term.focus();
       });
   }
@@ -205,17 +227,20 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     demoBtn.disabled = true;
     await starting;
     if (!playing) return;
+    // Clean, watchable sequence: settle on a blank line, insert at a
+    // readable pace, return to normal mode, then navigate + save.
     const script: Array<[string, number]> = [
-      ['i', 400],
-      ['/* edited live in your browser */\r', 24],
-      ['int answer = 42;\r', 24],
-      ['\x1b', 500],
-      ['gg', 200],
-      ['j', 120],
-      ['j', 120],
-      ['$', 250],
-      [' w', 400], // Leader(Space)+w saves — this vi-clone has no ':' CLI
-      ['\x1b', 300],
+      ['j', 300], // onto the blank line under the header
+      ['i', 450], // insert mode — the mode line flips to INSERT
+      ['/* edited live in your browser */\r', 45],
+      ['int answer = 42;\r', 45],
+      ['\x1b', 550], // back to normal mode
+      ['gg', 250], // top of the file
+      ['j', 180], // to the inserted comment line
+      ['j', 180], // to the answer line
+      ['$', 250], // end of the line
+      [' w', 450], // Leader(Space)+w saves — this vi-clone has no ':' CLI
+      ['\x1b', 250],
     ];
     for (const [keys, delay] of script) {
       if (!playing) break;
@@ -235,7 +260,8 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
   });
 
-  // keep a handle so TS doesn't complain about the unused timer var if the
+  // keep a handle so TS doesn't complain about the unused timer vars if the
   // embedder never tears down (page nav cleans up naturally)
   void pumpTimer;
+  void flushTimer;
 }
