@@ -2,11 +2,20 @@
  * In-browser Vin editor demo.
  *
  * Loads the Emscripten build of vin.c (prebuilt under /wasm-vin/) and wires
- * its stdin/stdout to an embedded xterm.js terminal. The C editor blocks
- * reading stdin byte-by-byte, so the build uses ASYNCIFY: our stdin handler
- * suspends the whole wasm callstack (Asyncify.handleSleep) until xterm feeds
- * us a keystroke, then wakes it. Stdout bytes are batched per macrotask and
- * written straight to the terminal — vin speaks ANSI, xterm renders it.
+ * its stdin/stdout to an embedded xterm.js terminal.
+ *
+ * Stdin architecture (matches wasm-src/vin-shim.c + vin-async.js):
+ *   vin blocks in read(0, &c, 1); the link-time shim routes fd-0 reads
+ *   through the Asyncify-aware import `vin_read_stdin`, which suspends the
+ *   wasm callstack when our byte queue is empty and exposes Module.vinWake.
+ *   The embedder protocol is:
+ *     - set mod.vinInput = number[]  (byte queue) BEFORE callMain
+ *     - callMain(['demo.c']) starts the editor; it immediately sleeps on an
+ *       empty queue and sets mod.vinWake
+ *     - push bytes, then call mod.vinWake() once (it self-nulls; re-pump on a
+ *       timer while bytes remain)
+ *   Stdout: Emscripten's default TTY put_char batches lines through print();
+ *   we capture every chunk and write it to xterm — vin speaks ANSI.
  */
 import '@xterm/xterm/css/xterm.css';
 import { Terminal } from '@xterm/xterm';
@@ -17,13 +26,12 @@ const COLS = 80;
 const ROWS = 24;
 
 interface VinModule {
-  Asyncify: { handleSleep(startAsync: (wake: () => void) => void): void };
-  TTY: {
-    default_tty_ops: {
-      get_char: () => number;
-      put_char: (tty: unknown, val: number) => void;
-    };
-  };
+  /** byte queue consumed by the vin_read_stdin import */
+  vinInput?: number[];
+  /** armed by the import while the wasm callstack is suspended; one-shot */
+  vinWake?: () => void;
+  callMain(args?: string[]): void;
+  FS: { readFile(path: string, opts?: { encoding?: string }): Uint8Array | string };
 }
 
 type VinFactory = (opts: Record<string, unknown>) => Promise<VinModule>;
@@ -87,7 +95,7 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       <div class="vin-demo__term" data-vin-term></div>
       <p class="vin-demo__hint label">
         Click the terminal and type freely — <code>i</code> insert · <code>Esc</code> normal ·
-        <code>Space</code>-<code>:</code> command · <code>Space</code>-<code>/</code> search.
+        <code>Space</code>-<code>w</code> write · <code>Space</code>-<code>/</code> search.
       </p>
     </div>
   `;
@@ -107,27 +115,38 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   term.open(termHost);
   term.writeln('\x1b[2mloading vin.wasm …\x1b[0m');
 
-  // --- keystroke queue: xterm -> wasm stdin -------------------------------
+  // --- keystroke queue + pump: xterm -> wasm stdin ------------------------
   const inputQueue: number[] = [];
-  let wakeStdin: (() => void) | null = null;
+  let pumpTimer: ReturnType<typeof setInterval> | null = null;
+  let mod: VinModule | null = null;
+
+  /**
+   * Push bytes then run the wake/pump loop. The import arms exactly one
+   * vinWake per suspension; after waking it we re-pump on a short timer so
+   * any remaining queued bytes are handed over as further reads suspend.
+   */
+  const pump = (): void => {
+    if (!mod) return;
+    if (inputQueue.length && mod.vinWake) {
+      const wake = mod.vinWake;
+      mod.vinWake = undefined;
+      wake();
+      setTimeout(pump, 10);
+    }
+  };
 
   const feedKeys = (data: string | Uint8Array): void => {
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
     for (const b of bytes) inputQueue.push(b);
-    if (wakeStdin) {
-      const wake = wakeStdin;
-      wakeStdin = null;
-      wake();
-    }
+    pump();
   };
   term.onData(feedKeys);
 
   // --- stdout batching -----------------------------------------------------
   let outBuf: number[] = [];
   let outScheduled = false;
-  const stdoutByte = (byte: number): void => {
-    if (!byte) return;
-    outBuf.push(byte);
+  const stdoutChunk = (text: string): void => {
+    for (let i = 0; i < text.length; i++) outBuf.push(text.charCodeAt(i));
     if (!outScheduled) {
       outScheduled = true;
       setTimeout(() => {
@@ -149,31 +168,17 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       .then((factory) =>
         factory({
           locateFile: (path: string) => `${WASM_BASE}${path}`,
-          // NB: Emscripten's callMain prepends the program name as argv[0],
-          // so the first entry here IS the file vin opens.
           arguments: ['demo.c'],
-          // Keep Emscripten's default /dev/tty devices (so termios +
-          // TIOCGWINSZ ioctls work) and just swap the byte-level
-          // input/output handlers.
-          preRun: [
-            (mod: VinModule) => {
-              mod.TTY.default_tty_ops.get_char = (): number => {
-                if (inputQueue.length) return inputQueue.shift()!;
-                // Nothing buffered: suspend the wasm callstack until a
-                // keystroke arrives. Requires the ASYNCIFY build.
-                mod.Asyncify.handleSleep((wake) => {
-                  wakeStdin = wake;
-                });
-                return 0;
-              };
-              mod.TTY.default_tty_ops.put_char = (_tty: unknown, val: number): void => {
-                stdoutByte(val);
-              };
-            },
-          ],
-        })
+          print: stdoutChunk,
+          printErr: () => {},
+        }),
       )
-      .then(() => {
+      .then((instance) => {
+        mod = instance;
+        // The queue must exist before callMain: the editor's first read finds
+        // it empty, suspends via ASYNCIFY, and arms instance.vinWake.
+        instance.vinInput = inputQueue;
+        instance.callMain(['demo.c']);
         term.focus();
       });
   }
@@ -181,6 +186,7 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   function restart(): void {
     playing = false;
     inputQueue.length = 0;
+    mod = null;
     starting = boot().catch((err) => {
       console.error(err);
       term.reset();
@@ -204,7 +210,7 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       ['j', 120],
       ['j', 120],
       ['$', 250],
-      [':w', 400],
+      [' w', 400], // Leader(Space)+w saves — this vi-clone has no ':' CLI
       ['\x1b', 300],
     ];
     for (const [keys, delay] of script) {
@@ -224,4 +230,8 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     term.reset();
     term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
   });
+
+  // keep a handle so TS doesn't complain about the unused timer var if the
+  // embedder never tears down (page nav cleans up naturally)
+  void pumpTimer;
 }
