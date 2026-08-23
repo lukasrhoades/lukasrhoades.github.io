@@ -17,6 +17,8 @@ import { join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
 import { marked } from 'marked';
+import createDOMPurify from 'dompurify';
+import { JSDOM } from 'jsdom';
 import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -319,6 +321,10 @@ for (const e of aboutEdges) {
 }
 
 const byUuid = new Map(rows.map((r) => [r.id, r.sid]));
+// Sanitizer: markdown -> HTML passes through DOMPurify before it reaches
+// graph.json. Strips script/event-handler/javascript: URLs from doc bodies,
+// so the front end's innerHTML rendering can never execute injected markup.
+const DOMPURIFY = createDOMPurify(new JSDOM('').window);
 // Render each content doc's body to HTML: markdown via marked, then
 // wiki-links resolved against published entities.
 const slugOf = new Map([...entities.values()].map((e) => [e.id, e.slug]));
@@ -334,6 +340,9 @@ const htmlOf = new Map();
     const parsed = parseDoc(d.path);
     if (!parsed) continue;
     let html = marked.parse(parsed.body);
+    // wiki-link resolution happens on sanitized HTML: our own replacements
+    // emit fixed-shape anchors, everything hostile was already stripped.
+    html = DOMPURIFY.sanitize(html, { ADD_ATTR: ['data-jump'] });
     html = html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target, alias) => {
       const e = resolveByName.get(normalise(target));
       const label = alias ?? (e ? e.name : target);

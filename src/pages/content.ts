@@ -1,4 +1,5 @@
 import { byId, SYSTEMS, type SystemNode } from '../core/data';
+import { esc } from '../core/escape';
 import { THEMES, ridgePaths } from '../core/theme';
 
 const TYPE_LABEL: Record<SystemNode['type'], string> = {
@@ -32,7 +33,7 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     .filter((n): n is SystemNode => !!n)
     .map(
       (n) =>
-        `<li><a href="${n.slug}" data-jump="${n.id}"><span class="rel-name">${n.name}</span><span class="rel-path">${n.slug}</span></a></li>`
+        `<li><a href="${esc(n.slug)}" data-jump="${esc(n.id)}"><span class="rel-name">${esc(n.name)}</span><span class="rel-path">${esc(n.slug)}</span></a></li>`
     )
     .join('');
 
@@ -53,10 +54,10 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
             ${children
               .map(
                 (n) =>
-                  `<li><a href="${n.slug}" data-jump="${n.id}">
-                     <span class="rel-name">${n.name}</span>
-                     <span class="rel-path">${n.type.toUpperCase()} · ${n.slug}</span>
-                     <span class="child-summary">${n.summary}</span>
+                  `<li><a href="${esc(n.slug)}" data-jump="${esc(n.id)}">
+                     <span class="rel-name">${esc(n.name)}</span>
+                     <span class="rel-path">${n.type.toUpperCase()} · ${esc(n.slug)}</span>
+                     <span class="child-summary">${esc(n.summary)}</span>
                    </a></li>`
               )
               .join('')}
@@ -77,10 +78,10 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     <div class="page__scrim" aria-hidden="true"></div>
     <article class="page__article">
       <header class="page__head">
-        <p class="label page__eyebrow">${TYPE_LABEL[node.type]} · ${node.id.toUpperCase()} · SECTOR ${Math.abs(node.pos[2]).toFixed(0)}</p>
-        <h1 class="page__title">${node.name}</h1>
-        <p class="page__summary">${node.summary}</p>
-        ${node.topics && node.topics.length ? `<p class="page__topics label">${node.topics.map((t) => `<span class="topic-chip">${t}</span>`).join(' ')}</p>` : ''}
+        <p class="label page__eyebrow">${TYPE_LABEL[node.type]} · ${esc(node.id.toUpperCase())} · SECTOR ${Math.abs(node.pos[2]).toFixed(0)}</p>
+        <h1 class="page__title">${esc(node.name)}</h1>
+        <p class="page__summary">${esc(node.summary)}</p>
+        ${node.topics && node.topics.length ? `<p class="page__topics label">${node.topics.map((t) => `<span class="topic-chip">${esc(t)}</span>`).join(' ')}</p>` : ''}
       </header>
       <div class="page__body">${body}</div>
       ${childList}
