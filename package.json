@@ -9,18 +9,24 @@
     "preview": "vite preview",
     "graph:build": "node --disable-warning=ExperimentalWarning scripts/graph-build.mjs",
     "graph:query": "node --disable-warning=ExperimentalWarning scripts/graph-query.mjs",
-    "content:seed": "node scripts/content-seed.mjs"
+    "content:seed": "node scripts/content-seed.mjs",
+    "build:wasm": "bash scripts/build-wasm.sh"
   },
   "dependencies": {
-    "three": "^0.172.0"
+    "three": "^0.172.0",
+    "@xterm/xterm": "^5.5.0",
+    "@xterm/addon-fit": "^0.10.0"
   },
   "devDependencies": {
     "@fontsource-variable/jost": "^5.2.5",
     "@fontsource/ibm-plex-mono": "^5.2.5",
     "@fontsource/spectral": "^5.2.5",
+    "@types/dompurify": "^3.0.5",
     "@types/js-yaml": "^4.0.9",
     "@types/three": "^0.172.0",
+    "dompurify": "^3.4.14",
     "js-yaml": "^5.3.0",
+    "jsdom": "^30.0.1",
     "marked": "^18.0.10",
     "playwright": "^1.62.1",
     "pngjs": "^7.0.0",

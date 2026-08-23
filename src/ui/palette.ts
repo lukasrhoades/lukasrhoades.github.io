@@ -1,4 +1,5 @@
 import { SYSTEMS, type SystemNode } from '../core/data';
+import { esc } from '../core/escape';
 
 export interface PaletteApi {
   open(): void;
@@ -38,9 +39,9 @@ export function createPalette(container: HTMLElement, onJump: (n: SystemNode) =>
       .map(
         (n, i) =>
           `<li class="palette__item${i === 0 ? ' is-sel' : ''}" data-idx="${i}">
-             <span class="palette__name">${n.name}</span>
-             <span class="palette__path label">${n.slug}</span>
-             <span class="palette__type label">${n.type.toUpperCase()}</span>
+             <span class="palette__name">${esc(n.name)}</span>
+             <span class="palette__path label">${esc(n.slug)}</span>
+             <span class="palette__type label">${esc(n.type.toUpperCase())}</span>
            </li>`
       )
       .join('');
