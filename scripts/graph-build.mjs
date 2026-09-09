@@ -334,6 +334,28 @@ const escHtml = (s) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+// Strip '#' from inline hashtags, but only in prose text: parse the HTML and
+// rewrite text nodes outside <pre>/<code>. A regex over the raw HTML string
+// would also mangle fragment anchors (href="#..."), hex colors in inline
+// styles, and '#' inside code samples (Python comments, #include, ...).
+function stripHashtags(html) {
+  const doc = new JSDOM('<div>' + html + '</div>').window.document;
+  const { NodeFilter } = doc.defaultView;
+  const walker = doc.createTreeWalker(doc.querySelector('div'), NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      for (let el = node.parentElement; el; el = el.parentElement) {
+        const tag = el.tagName;
+        if (tag === 'PRE' || tag === 'CODE') return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  let n;
+  while ((n = walker.nextNode())) {
+    n.nodeValue = n.nodeValue.replace(/#([a-zA-Z][\w/-]*)/g, '$1');
+  }
+  return doc.querySelector('div').innerHTML;
+}
 // Render each content doc's body to HTML: markdown via marked, then
 // wiki-links resolved against published entities.
 const slugOf = new Map([...entities.values()].map((e) => [e.id, e.slug]));
@@ -364,8 +386,9 @@ const htmlOf = new Map();
       }
       return '<span class="broken-link">' + escHtml(label) + '</span>';
     });
-    // Inline hashtags become plain words.
-    html = html.replace(/#([a-zA-Z][\w/-]*)/g, '$1');
+    // Inline hashtags become plain words — text nodes only, so anchors,
+    // hex colors, and code samples keep their '#'.
+    html = stripHashtags(html);
     const node = docsToEntity.get(d.path);
     if (node) htmlOf.set(node, html);
   }
