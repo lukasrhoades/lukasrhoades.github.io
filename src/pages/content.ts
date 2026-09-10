@@ -10,11 +10,29 @@ const TYPE_LABEL: Record<SystemNode['type'], string> = {
   project: 'CASE STUDY',
 };
 
+/** Per-page teardown hooks (e.g. the vin demo's dispose). Registered during
+ *  render, run by disposeContentPage before the page is removed. */
+const pageTeardown = new WeakMap<HTMLElement, Array<() => void>>();
+
+export function disposeContentPage(el: HTMLElement): void {
+  const hooks = pageTeardown.get(el);
+  pageTeardown.delete(el);
+  if (!hooks) return;
+  for (const hook of hooks) {
+    try {
+      hook();
+    } catch (err) {
+      console.error('page teardown failed', err);
+    }
+  }
+}
+
 export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => void): HTMLElement {
-  const t = THEMES[node.theme];
-  const [r1, r2, r3] = ridgePaths(node.id);
+  const t = THEMES[node.theme];  const [r1, r2, r3] = ridgePaths(node.id);
   const root = document.createElement('main');
   root.className = 'page';
+  const teardownHooks: Array<() => void> = [];
+  pageTeardown.set(root, teardownHooks);
   root.style.setProperty('--sky-a', t.sky[0]!);
   root.style.setProperty('--sky-b', t.sky[t.sky.length - 1]!);
   root.style.setProperty('--sky-c', t.sky.length > 2 ? t.sky[1]! : t.sky[0]!);
@@ -105,13 +123,33 @@ export function renderContentPage(node: SystemNode, onJump: (n: SystemNode) => v
     const demoMount = document.createElement('div');
     demoMount.className = 'vin-demo-mount';
     root.querySelector('.page__body')?.after(demoMount);
+    let disposeDemo: (() => void) | null = null;
+    let cancelled = false;
     import('../vin/vin-demo')
-      .then((m) => m.mountVinDemo(demoMount))
+      .then((m) => {
+        // The visitor may have navigated away while the chunk loaded — never
+        // mount into a detached subtree (P-M1/C-M6).
+        if (cancelled || !demoMount.isConnected) return null;
+        return m.mountVinDemo(demoMount);
+      })
+      .then((dispose) => {
+        if (typeof dispose === 'function') {
+          disposeDemo = dispose;
+          if (cancelled) disposeDemo(); // navigated away mid-load: tear down now
+        }
+      })
       .catch((err) => {
         console.error('vin demo failed to load', err);
-        demoMount.innerHTML =
-          '<p class="label">The live editor demo could not be loaded.</p>';
+        if (demoMount.isConnected) {
+          demoMount.innerHTML =
+            '<p class="label">The live editor demo could not be loaded.</p>';
+        }
       });
+    teardownHooks.push(() => {
+      cancelled = true;
+      disposeDemo?.();
+      disposeDemo = null;
+    });
   }
 
   return root;

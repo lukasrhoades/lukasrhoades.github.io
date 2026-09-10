@@ -1,8 +1,9 @@
-import { createSpace, type SpaceApi } from './space/space';
+import type { SpaceApi } from './space/space';
+import { createLazySpace } from './space/lazy-space';
 import { byId, bySlug, type SystemNode } from './core/data';
 import { parsePath, type Route } from './core/router';
 import { tween, easeOutCubic, easeInOutCubic, type Tween } from './core/tween';
-import { renderContentPage } from './pages/content';
+import { renderContentPage, disposeContentPage } from './pages/content';
 import { createHud } from './ui/hud';
 import { createPalette } from './ui/palette';
 import { createMap } from './ui/map';
@@ -12,6 +13,84 @@ import { showTitleIntro, shouldPlayTitleIntro } from './ui/title-intro';
 const BOOST_MS = 650; // coast -> lightspeed
 const CRUISE_MS = 1150; // at speed
 const ARRIVE_MS = 750; // decel + fade into the page
+
+const SITE_URL = 'https://lukasrhoades.github.io';
+const HOME_DESCRIPTION =
+  'Lukas Rhoades — a personal site you travel through. Deep space, a knowledge graph, and a few planets worth visiting.';
+const HOME_OG_DESCRIPTION =
+  'A personal site you travel through — deep space, a knowledge graph, and a few planets worth visiting.';
+
+interface PageMeta {
+  title: string;
+  description: string;
+  ogTitle: string;
+  ogType: string;
+  ogDescription: string;
+  ogUrl: string;
+  twitterTitle: string;
+  twitterDescription: string;
+  canonical: string;
+}
+
+const HOME_PAGE_META: PageMeta = {
+  title: 'Lukas Rhoades',
+  description: HOME_DESCRIPTION,
+  ogTitle: 'Lukas Rhoades',
+  ogType: 'website',
+  ogDescription: HOME_OG_DESCRIPTION,
+  ogUrl: SITE_URL + '/',
+  twitterTitle: 'Lukas Rhoades',
+  twitterDescription: HOME_OG_DESCRIPTION,
+  canonical: SITE_URL + '/',
+};
+
+function metaForNode(node: SystemNode): PageMeta {
+  const url = SITE_URL + node.slug; // slugs carry the leading slash, sitemap form
+  return {
+    title: node.name + ' — Lukas Rhoades',
+    description: node.summary + ' — Lukas Rhoades',
+    ogTitle: node.name,
+    ogType: 'article',
+    ogDescription: node.summary,
+    ogUrl: url,
+    twitterTitle: node.name,
+    twitterDescription: node.summary,
+    canonical: url,
+  };
+}
+
+function setMetaTag(attr: 'name' | 'property', key: string, content: string): void {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function setCanonical(href: string): void {
+  let el = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!el) {
+    el = document.createElement('link');
+    el.rel = 'canonical';
+    document.head.appendChild(el);
+  }
+  el.href = href;
+}
+
+/** Keep head meta in sync with the route (E-H2, E-H3, E-H4; partial E-C1). */
+function applyPageMeta(m: PageMeta): void {
+  document.title = m.title;
+  setMetaTag('name', 'description', m.description);
+  setMetaTag('property', 'og:title', m.ogTitle);
+  setMetaTag('property', 'og:type', m.ogType);
+  setMetaTag('property', 'og:description', m.ogDescription);
+  setMetaTag('property', 'og:url', m.ogUrl);
+  setMetaTag('name', 'twitter:title', m.twitterTitle);
+  setMetaTag('name', 'twitter:description', m.twitterDescription);
+  setCanonical(m.canonical);
+}
 
 export function boot(root: HTMLElement) {
   const canvas = root.querySelector<HTMLCanvasElement>('canvas#space-canvas')!;
@@ -82,13 +161,21 @@ export function boot(root: HTMLElement) {
     space.setReachable(node ? node.related : []);
   }
 
-  const space: SpaceApi = createSpace(canvas, {
-    onJump: (n) => travelTo(n),
-    onHover: (n) => {
-      document.body.classList.toggle('is-hovering', !!n);
-    },
-    onSpeed: (s) => hud.setSpeed(s),
-  });
+  const space: SpaceApi = createLazySpace(
+    () =>
+      import('./space/space').then((m) =>
+        m.createSpace(canvas, {
+          onJump: (n) => travelTo(n),
+          onHover: (n) => {
+            document.body.classList.toggle('is-hovering', !!n);
+          },
+          onSpeed: (s) => hud.setSpeed(s),
+        })
+      ),
+    // The space route warms the scene immediately; content routes never pay
+    // for three.js until the visitor travels home (P-H1).
+    { eager: route.kind === 'space' }
+  );
 
   // Dev hook: lets a screenshot harness drive the scene directly.
   // Exposed only in development; the production bundle doesn't ship it.
@@ -155,8 +242,19 @@ export function boot(root: HTMLElement) {
     );
   }
 
+  /** Stop page-owned resources (the vin demo), then remove or fade the page. */
+  function removePageEl(fadeMs = 0) {
+    const el = pageEl;
+    pageEl = null;
+    pageNode = null;
+    if (!el) return;
+    disposeContentPage(el);
+    if (fadeMs > 0) fadeOutPage(el, fadeMs);
+    else el.remove();
+  }
+
   function showPage(node: SystemNode) {
-    pageEl?.remove();
+    removePageEl();
     pageEl = renderContentPage(node, (n) => travelTo(n));
     pages.appendChild(pageEl);
     revealPage(pageEl);
@@ -166,7 +264,7 @@ export function boot(root: HTMLElement) {
     map.setCurrent(node.id);
     hud.setView('content');
     hud.setRegion(node.name.toUpperCase() + ' · SECTOR ' + Math.abs(node.pos[2]).toFixed(0));
-    document.title = node.name + ' — Lukas Rhoades';
+    applyPageMeta(metaForNode(node));
     lastSystemId = node.id;
     // The space scene stands still and hides its systems behind the page.
     pageOpen = true;
@@ -176,14 +274,12 @@ export function boot(root: HTMLElement) {
   }
 
   function hidePage() {
-    pageEl?.remove();
-    pageEl = null;
-    pageNode = null;
+    removePageEl();
     pageOpen = false;
     if (overlayCount === 0) space.setPaused(false);
     hud.setView('space');
     hud.setRegion('DEEP SPACE');
-    document.title = 'Lukas Rhoades';
+    applyPageMeta(HOME_PAGE_META);
   }
 
   // ---- teleport (Cmd-K): instant, no hyperspace ----------------------------
@@ -194,11 +290,7 @@ export function boot(root: HTMLElement) {
     space.jumping = false;
     space.setWarp(0, 1);
     space.setSystemsAlpha(1, 1);
-    if (pageEl) {
-      pageEl.remove();
-      pageEl = null;
-      pageNode = null;
-    }
+    removePageEl();
     pageOpen = false;
     space.setPaused(overlayCount > 0);
     if (node.type === 'hub') {
@@ -227,12 +319,7 @@ export function boot(root: HTMLElement) {
     const seq = ++sequence;
 
     // Page -> page jumps start with a quick page fade.
-    if (pageEl) {
-      const el = pageEl;
-      fadeOutPage(el, 220);
-      pageEl = null;
-      pageNode = null;
-    }
+    removePageEl(220);
     pageOpen = false;
     space.setPaused(overlayCount > 0);
 
@@ -305,12 +392,7 @@ export function boot(root: HTMLElement) {
     space.setPaused(false);
     // Orient toward the system we came from (slerp pan, no streaks).
     space.focusOn(origin.id);
-    if (pageEl) {
-      const el = pageEl;
-      fadeOutPage(el, 260);
-      pageEl = null;
-      pageNode = null;
-    }
+    removePageEl(260);
     // The systems fade back in as the page lifts.
     keepTween(tween(0, 1, 520, easeOutCubic, (v) => space.setSystemsAlpha(v)));
 

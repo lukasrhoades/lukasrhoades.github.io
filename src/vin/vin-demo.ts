@@ -24,6 +24,8 @@ import type { ITheme } from '@xterm/xterm';
 const WASM_BASE = '/wasm-vin/';
 const COLS = 80;
 const ROWS = 24;
+/** Double-Esc window: a second Escape within this many ms leaves the terminal. */
+const ESC_EXIT_MS = 600;
 
 interface VinModule {
   /** byte queue consumed by the vin_read_stdin import */
@@ -78,7 +80,7 @@ const THEME: ITheme = {
   white: '#e5e9f0',
 };
 
-export async function mountVinDemo(root: HTMLElement): Promise<void> {
+export async function mountVinDemo(root: HTMLElement): Promise<() => void> {
   root.classList.add('vin-demo');
 
   root.innerHTML = `
@@ -92,7 +94,8 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
       <div class="vin-demo__term" data-vin-term></div>
       <p class="vin-demo__hint label">
         Click the terminal and type freely — <code>i</code> insert · <code>Esc</code> normal ·
-        <code>Space</code>-<code>w</code> write · <code>Space</code>-<code>/</code> search.
+        <code>Space</code>-<code>w</code> write · <code>Space</code>-<code>/</code> search ·
+        <code>Esc</code> <code>Esc</code> leaves the terminal.
       </p>
     </div>
   `;
@@ -111,10 +114,36 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   term.open(termHost);
   term.writeln('\x1b[2mloading vin.wasm …\x1b[0m');
 
+  let disposed = false;
+
+  // Focus only on user activation — never yank focus when the WASM chunk
+  // finishes loading (A-H4).
+  const focusOnClick = () => {
+    if (!disposed) term.focus();
+  };
+  termHost.addEventListener('click', focusOnClick);
+
+  // Escape is vin's normal-mode key, so a single Escape must reach the
+  // editor. Two Escapes in quick succession blur back to the page (A-H4).
+  let lastEscAt = 0;
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type === 'keydown' && e.key === 'Escape') {
+      const now = performance.now();
+      if (now - lastEscAt < ESC_EXIT_MS) {
+        lastEscAt = 0;
+        term.blur();
+        return false; // swallow the second Escape — it was the exit gesture
+      }
+      lastEscAt = now;
+    }
+    return true;
+  });
+
   // --- keystroke queue + pump: xterm -> wasm stdin ------------------------
   const inputQueue: number[] = [];
-  let pumpTimer: ReturnType<typeof setInterval> | null = null;
   let mod: VinModule | null = null;
+  /** Boot generation: a reset invalidates any in-flight boot (C-M7). */
+  let generation = 0;
 
   /**
    * Push bytes then run the wake/pump loop. The import arms exactly one
@@ -146,7 +175,9 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
     // each line arrives CR-only. xterm treats a bare \r as CR-without-LF,
     // which would collapse every screen row onto one line — restore CRLF.
     const normalized = text.replace(/\r(?!\n)/g, '\r\n');
-    for (let i = 0; i < normalized.length; i++) outBuf.push(normalized.charCodeAt(i));
+    // Encode as UTF-8 bytes: charCodeAt would keep only the low byte of
+    // UTF-16 code units and corrupt non-ASCII output (C-M5).
+    for (const b of new TextEncoder().encode(normalized)) outBuf.push(b);
     if (!outScheduled) {
       outScheduled = true;
       setTimeout(() => {
@@ -179,7 +210,16 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
   }
   const flushTimer = window.setInterval(flushStdout, 150);
 
+  function bootFailed(gen: number, err: unknown): void {
+    if (gen !== generation || disposed) return; // superseded or torn down
+    console.error(err);
+    term.reset();
+    term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
+  }
+
   function boot(): Promise<void> {
+    const gen = ++generation;
+    resetBtn.disabled = true; // no reset-during-boot double editor (C-M7)
     term.reset();
     term.write('\x1b[2mloading vin.wasm …\x1b[0m\r\n');
     return loadGlue()
@@ -192,36 +232,45 @@ export async function mountVinDemo(root: HTMLElement): Promise<void> {
         }),
       )
       .then((instance) => {
+        // A reset landed while this boot was in flight: drop the instance
+        // instead of running two editors on one stdin queue.
+        if (gen !== generation || disposed) return;
         mod = instance;
         // The queue must exist before callMain: the editor's first read finds
         // it empty, suspends via ASYNCIFY, and arms instance.vinWake.
         instance.vinInput = inputQueue;
         instance.callMain(['demo.c']);
         flushStdout(); // deliver the boot screen's cursor position + show-cursor
-        term.focus();
+      })
+      .catch((err) => bootFailed(gen, err))
+      .finally(() => {
+        if (gen === generation) resetBtn.disabled = false;
       });
   }
 
   function restart(): void {
+    generation++; // invalidate any in-flight boot
     inputQueue.length = 0;
+    outBuf = []; // don't let the old instance's output interleave (C-M7)
     mod = null;
-    boot().catch((err) => {
-      console.error(err);
-      term.reset();
-      term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
-    });
+    void boot();
   }
 
   resetBtn.addEventListener('click', restart);
 
-  boot().catch((err) => {
-    console.error(err);
-    term.reset();
-    term.writeln(`\x1b[31mfailed to start vin.wasm: ${err}\x1b[0m`);
-  });
+  void boot();
 
-  // keep a handle so TS doesn't complain about the unused timer vars if the
-  // embedder never tears down (page nav cleans up naturally)
-  void pumpTimer;
-  void flushTimer;
+  /** Tear down the demo: stop the flush interval and dispose the terminal
+   *  so navigating away doesn't leak a 150 ms timer per visit (P-M1/C-M6). */
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    generation++; // invalidate any in-flight boot
+    window.clearInterval(flushTimer);
+    resetBtn.removeEventListener('click', restart);
+    termHost.removeEventListener('click', focusOnClick);
+    term.dispose();
+  }
+
+  return dispose;
 }
