@@ -15,3 +15,7 @@ field-shots/
 field2-shots/
 preneb-shots/
 test-vault/
+
+# Python bytecode from CI helper scripts
+__pycache__/
+*.pyc

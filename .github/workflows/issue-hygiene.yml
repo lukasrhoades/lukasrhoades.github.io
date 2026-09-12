@@ -1,0 +1,82 @@
+name: Issue hygiene (close linked issues on merge)
+
+# GitHub's merge-time auto-close closes at most one issue per keyword, so a PR
+# body like "Fixes #5 and #6" strands #6. This watcher is the safety net: it
+# runs as the reviewer bot (jacenbot) over PRs authored by the proposing agent
+# (jainabot), and closes any referenced issue still left open.
+#
+# Runs on GitHub's infrastructure, so it is not tied to any workstation being
+# awake. Free on a public repo.
+
+on:
+  # Near-real-time: fires when a PR closes. The 25s wait below lets GitHub's own
+  # auto-close land first, so the watcher only sees genuine stragglers.
+  pull_request:
+    types: [closed]
+  # Safety net for anything the event path missed (skipped run, API blip).
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would be closed without changing anything
+        type: boolean
+        default: false
+
+# The writes are performed by the JACENBOT_TOKEN PAT, not GITHUB_TOKEN, so the
+# workflow itself needs no write scopes. That keeps the closing identity the
+# reviewer bot and the audit trail clean.
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-hygiene
+  cancel-in-progress: false
+
+jobs:
+  close-linked:
+    # On the pull_request event, only act on merges (not abandoned closes).
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Prove the `Fixes #N` parser in CI: a regex change that would strand or
+      # over-close an issue fails here instead of touching the issue tracker.
+      - name: Parser self-test
+        run: python3 .github/scripts/close-linked-issues.py --selftest
+
+      # A missing secret must be a visible no-op, not an hourly failed run:
+      # scheduled workflows that fail email the repo owner every single tick.
+      - name: Check for the reviewer token
+        id: token
+        env:
+          REVIEWER_TOKEN: ${{ secrets.JACENBOT_TOKEN }}
+        run: |
+          if [ -z "$REVIEWER_TOKEN" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::JACENBOT_TOKEN is not set — issue-hygiene is dormant. Add the secret to activate it."
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Close stranded linked issues
+        if: steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.JACENBOT_TOKEN }}
+          REPO: ${{ github.repository }}
+          AUTHOR: jainabot
+          NOTIFY_MENTION: '@lukasrhoades'
+          WAIT_SECONDS: ${{ github.event_name == 'pull_request' && '25' || '0' }}
+          DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '1' || '0' }}
+        run: python3 .github/scripts/close-linked-issues.py
+
+      - name: Explain the failure
+        if: failure()
+        run: |
+          echo "::error::issue-hygiene failed. Most likely causes, in order:"
+          echo "::error::  1. the JACENBOT_TOKEN secret expired or was revoked"
+          echo "::error::  2. the token lacks Issues:write on this repository"
+          echo "::error::  3. a linked issue number in a newly merged PR body is"
+          echo "::error::     malformed, so the watcher read it as a real target"
+          echo "::error::The Parser self-test step above passing means the regex is fine."
